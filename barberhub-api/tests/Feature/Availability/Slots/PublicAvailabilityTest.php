@@ -212,6 +212,23 @@ final class PublicAvailabilityTest extends TestCase
         $this->getJson($this->url((string) Str::uuid7(), $this->degradado, self::TUESDAY))->assertNotFound();
     }
 
+    /** A search over the window reads the closures once, not once per day it looks at. */
+    public function test_the_search_over_the_window_reads_the_closures_once(): void
+    {
+        $this->scopeQueriesTo($this->puraNavaja);
+        $service = $this->insertService($this->puraNavaja, 'Tinte', 90, 20000);
+        $this->insertCollaborator($this->puraNavaja, 'Sofía', [$service], [[1, '09:00', '10:00']]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson($this->url($this->puraNavaja, $service, '2030-03-02'))->assertOk();
+        DB::disableQueryLog();
+
+        $reads = array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains((string) $query['query'], 'from "closures"'));
+
+        $this->assertCount(1, $reads);
+    }
+
     /** The worst case, a day-by-day search over the whole window, reads at most 7 queries per day and does not grow with the staff. */
     public function test_the_search_over_the_window_has_a_bounded_number_of_queries(): void
     {
