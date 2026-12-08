@@ -13,9 +13,13 @@ import { useAccountStore } from '@/stores/account'
 // The bar of the owner and the collaborator (lámina 26 of the design). Every link points to a
 // screen of the active shop, and shows only when its route exists (`router.hasRoute`), so the bar
 // never leads to a screen that is not there yet. Whoever adds a screen adds its route name here.
-const OWNER_ONLY = ['Servicios', 'Equipo', 'Bonos', 'Ingresos', 'Configuración']
+const OWNER_ONLY = ['Servicios', 'Equipo', 'Bonos', 'Ingresos', 'Configuración', 'Alquiler']
 const LINKS = [
-  { label: 'Agenda', name: 'staff-agenda', match: ['staff-agenda', 'staff-reservation'] },
+  {
+    label: 'Agenda',
+    name: 'staff-agenda',
+    match: ['staff-agenda', 'staff-reservation', 'staff-assisted-booking'],
+  },
   { label: 'Servicios', name: 'staff-services', match: ['staff-services'] },
   {
     label: 'Equipo',
@@ -39,6 +43,7 @@ const LINKS = [
     name: 'staff-settings',
     match: ['staff-settings', 'staff-settings-billing'],
   },
+  { label: 'Alquiler', name: 'staff-rent', match: ['staff-rent'] },
 ]
 
 const router = useRouter()
@@ -48,7 +53,8 @@ const shops = useActiveShopStore()
 
 const links = computed<AccountLink[]>(() => {
   const shop = shops.active
-  if (shop === null) return []
+  // A blocked shop leaves nothing to navigate (RF-59, PL-08): the bar keeps the brand, the shop and the account only.
+  if (shop === null || shop.blocked) return []
   return LINKS.filter(
     (link) =>
       router.hasRoute(link.name) && (shop.role === 'dueno' || !OWNER_ONLY.includes(link.label)),
@@ -68,9 +74,10 @@ async function logout(): Promise<void> {
   if (signingOut.value) return
   signingOut.value = true
   try {
-    // Leave the staff screen first: with the state already clear its links would have no shop to point to.
-    await router.replace('/')
+    // The sign-in page is for people without a session: with one open, the guard would send the person back to their
+    // shop. So the session ends first, and the screen it leaves is replaced at once.
     await session.logout()
+    await router.replace({ name: 'login' })
   } finally {
     signingOut.value = false
   }

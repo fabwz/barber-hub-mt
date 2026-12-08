@@ -20,6 +20,8 @@ interface Props {
   shopName?: string
   /** The person has a voucher that covers the service: «Usar bono» is offered. */
   canUseVoucher?: boolean
+  /** The shop is blocked (PL-08): the offer can be rejected but not accepted. The screen explains why (`#blocked-explanation`). */
+  acceptBlocked?: boolean
   /** Level of the title, so the card fits the heading order of the screen that shows it. */
   headingTag?: 'h2' | 'h3'
 }
@@ -33,6 +35,7 @@ const {
   barberName = '',
   shopName = '',
   canUseVoucher = false,
+  acceptBlocked = false,
   headingTag = 'h2',
 } = defineProps<Props>()
 
@@ -117,13 +120,18 @@ const when = computed(
       <p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p>
 
       <div class="flex flex-wrap gap-2">
-        <BaseButton :loading="phase === 'accepting'" :disabled="busy" @click="emit('accept')">
+        <BaseButton
+          :loading="phase === 'accepting'"
+          :disabled="busy || acceptBlocked"
+          :aria-describedby="acceptBlocked ? 'blocked-explanation' : undefined"
+          @click="emit('accept')"
+        >
           Aceptar
         </BaseButton>
         <BaseButton
           v-if="canUseVoucher"
           variant="secondary"
-          :disabled="busy"
+          :disabled="busy || acceptBlocked"
           @click="emit('use-voucher')"
         >
           Usar bono

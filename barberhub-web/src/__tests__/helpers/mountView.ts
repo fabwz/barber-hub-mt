@@ -15,14 +15,18 @@ export async function mountView(
   view: Component,
   path: string,
   extraRoutes: RouteRecordRaw[] = [],
-  { knownAccount = true }: { knownAccount?: boolean } = {},
+  { knownAccount = true, operator = false }: { knownAccount?: boolean; operator?: boolean } = {},
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
   // The router reads the account once per session (temporary password). The views under test mock
   // their own requests, so the account is already known unless a test is about that very read.
   if (knownAccount && useSessionStore().isAuthenticated) {
-    useAccountStore().$patch({ status: 'ready', temporaryPassword: false })
+    useAccountStore().$patch({
+      status: 'ready',
+      temporaryPassword: false,
+      platformOperator: operator,
+    })
   }
   const router = createRouter({
     history: createMemoryHistory(),

@@ -4,10 +4,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h } from 'vue'
 
 import { installGuards, safeRedirect } from '@/router/guard'
+import { connectSession } from '@/stores/session'
 import { useActiveShopStore } from '@/stores/activeShop'
 import { useSessionStore } from '@/stores/session'
-import { accountHandler } from '../helpers/account'
-import { mockFetch } from '../helpers/http'
+import { accountHandler, ACCOUNT } from '../helpers/account'
+import { jsonResponse, mockFetch, pathOf, problem } from '../helpers/http'
 import { CLIENT_SHOP, OWNER_SHOP, SHOP_A, SHOP_B, STAFF_SHOP, staffHandler } from '../helpers/staff'
 
 const page = defineComponent({ render: () => h('p') })
@@ -181,6 +182,91 @@ describe('router guard: requiresStaffShop', () => {
     await router.push('/panel-de-prueba')
 
     expect(router.currentRoute.value.path).toBe('/ingresar')
+  })
+})
+
+describe('router guard: parallel reads of the account and the shops', () => {
+  function deferred() {
+    let resolve!: (response: Response) => void
+    const promise = new Promise<Response>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  function makeStaffRouter() {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: page },
+        { path: '/negocios', component: page, meta: { requiresAuth: true } },
+        { path: '/ingresar', name: 'login', component: page, meta: guestMeta },
+        {
+          path: '/panel-de-prueba',
+          component: page,
+          meta: { requiresAuth: true, requiresStaffShop: true },
+        },
+      ],
+    })
+    installGuards(router)
+    return router
+  }
+
+  function setup() {
+    const account = deferred()
+    const shops = deferred()
+    const seen: string[] = []
+    mockFetch((request) => {
+      const route = pathOf(request)
+      seen.push(route)
+      if (route === 'GET /api/v1/cuenta') return account.promise
+      if (route === 'GET /api/v1/mis-barberias') return shops.promise
+      return jsonResponse(404, { status: 404 })
+    })
+    return { account, shops, seen }
+  }
+
+  const flush = () => new Promise((done) => setTimeout(done, 0))
+
+  it('starts both requests before either of them answers', async () => {
+    useSessionStore().token = 'tok'
+    const { account, shops, seen } = setup()
+    const router = makeStaffRouter()
+
+    const navigation = router.push('/panel-de-prueba')
+    await flush()
+
+    expect([...seen].sort()).toEqual(['GET /api/v1/cuenta', 'GET /api/v1/mis-barberias'])
+    account.resolve(jsonResponse(200, { data: ACCOUNT }))
+    shops.resolve(jsonResponse(200, { data: [OWNER_SHOP] }))
+    await navigation
+
+    // The route is not one of a specific shop and there is no active one yet: the selector decides.
+    expect(router.currentRoute.value.path).toBe('/negocios')
+    expect(seen.filter((route) => route === 'GET /api/v1/mis-barberias')).toHaveLength(1)
+  })
+
+  it('redirects to login once when the account answers 401 and ignores the shops', async () => {
+    useSessionStore().token = 'tok'
+    const { account, shops } = setup()
+    const router = makeStaffRouter()
+    connectSession(router)
+    let logins = 0
+    router.afterEach((to, _from, failure) => {
+      if (to.name === 'login' && !failure) logins += 1
+    })
+
+    const navigation = router.push('/panel-de-prueba')
+    await flush()
+    account.resolve(problem(401, { title: 'No autenticado' }))
+    shops.resolve(jsonResponse(200, { data: [OWNER_SHOP] }))
+    await navigation
+    await flush()
+
+    expect(router.currentRoute.value.path).toBe('/ingresar')
+    expect(logins).toBe(1)
+    expect(useSessionStore().isAuthenticated).toBe(false)
+    expect(useActiveShopStore().shops).toEqual([])
   })
 })
 

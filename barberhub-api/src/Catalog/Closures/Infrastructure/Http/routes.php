@@ -7,7 +7,7 @@ use Src\Catalog\Closures\Infrastructure\Http\Controllers\ClosureController;
 
 // Administration: only the owner of the barbershop. There is no public route.
 Route::prefix('barberias/{barberia}/administracion/cierres')
-    ->middleware(['auth:sanctum', 'barbershop', 'role:owner'])
+    ->middleware(['auth:sanctum', 'barbershop:member,closed', 'role:owner'])
     ->name('catalog.closures.')
     ->controller(ClosureController::class)
     ->whereUuid(['barberia', 'cierre'])

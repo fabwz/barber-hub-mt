@@ -3,8 +3,10 @@ import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 
+import BaseButton from '@/components/BaseButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
+import InlineNotice from '@/components/InlineNotice.vue'
 import ShopHeader from '@/components/ShopHeader.vue'
 import SkeletonBlock from '@/components/SkeletonBlock.vue'
 import StatusLabel from '@/components/StatusLabel.vue'
@@ -99,7 +101,10 @@ onMounted(() => void start())
     </header>
 
     <!-- Desktop: the same header of the shop as the other booking screens -->
-    <div v-if="shopStore.shop" class="hidden border-b border-line px-8 md:block">
+    <div
+      v-if="shopStore.shop && !shopStore.blocked"
+      class="hidden border-b border-line px-8 md:block"
+    >
       <ShopHeader
         class="border-b-0!"
         wide
@@ -127,6 +132,30 @@ onMounted(() => void start())
       <div class="md:rounded-card md:border md:border-line md:p-8">
         <div class="md:border-b md:border-line md:pb-6">
           <h1 ref="title" tabindex="-1" class="w-fit text-2xl outline-offset-4">Mis reservas</h1>
+        </div>
+
+        <!-- The shop is blocked (PL-08, PL-09): what is yours can be seen and cancelled; nothing new is offered -->
+        <div v-if="shopStore.blocked && phase === 'ready'" class="mt-6 flex flex-col gap-3">
+          <InlineNotice title="Esta barbería no está disponible en este momento.">
+            <span id="blocked-explanation"
+              >Puede ver y cancelar sus reservas; reservar, comprar o pagar no está
+              disponible.</span
+            >
+          </InlineNotice>
+          <nav aria-label="Lo suyo en esta barbería" class="flex flex-wrap gap-2">
+            <RouterLink
+              :to="{ name: 'waitlist', params: { enlace } }"
+              class="inline-flex min-h-11 items-center justify-center rounded-pill border border-line-strong px-5 text-sm font-medium text-fg no-underline transition-colors duration-150 ease-out hover:border-line-hover hover:bg-surface"
+            >
+              Mis filas
+            </RouterLink>
+            <RouterLink
+              :to="{ name: 'vouchers', params: { enlace } }"
+              class="inline-flex min-h-11 items-center justify-center rounded-pill border border-line-strong px-5 text-sm font-medium text-fg no-underline transition-colors duration-150 ease-out hover:border-line-hover hover:bg-surface"
+            >
+              Mis bonos
+            </RouterLink>
+          </nav>
         </div>
 
         <!-- Loading -->
@@ -184,7 +213,7 @@ onMounted(() => void start())
             title="Aún no tiene reservas"
             description="Cuando reserve una cita, aparece aquí."
           >
-            <template #action>
+            <template v-if="!shopStore.blocked" #action>
               <RouterLink
                 :to="{ name: 'shop', params: { enlace } }"
                 class="inline-flex min-h-11 items-center justify-center rounded-pill border border-line-strong bg-elevated px-5 text-sm font-medium text-fg no-underline transition-colors duration-150 ease-out hover:bg-btn-hover"
@@ -256,7 +285,15 @@ onMounted(() => void start())
                   </RouterLink>
                   <!-- A temporary reservation that still holds its space goes on to pay; an expired one does not -->
                   <div v-if="item.estado === 'temporal'" class="pb-4">
+                    <BaseButton
+                      v-if="shopStore.blocked"
+                      disabled
+                      aria-describedby="blocked-explanation"
+                    >
+                      Continuar al pago
+                    </BaseButton>
                     <RouterLink
+                      v-else
                       :to="{ name: 'payment', params: { enlace, reserva: item.id } }"
                       class="inline-flex min-h-11 items-center justify-center rounded-pill border border-line-strong bg-elevated px-5 text-sm font-medium text-fg no-underline transition-colors duration-150 ease-out hover:bg-btn-hover"
                     >

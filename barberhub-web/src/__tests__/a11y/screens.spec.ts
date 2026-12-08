@@ -59,7 +59,10 @@ describe('accessibility of the screens (RNF-27, AC-01)', () => {
 
     it('has no WCAG 2.2 AA violations that jsdom can see and works with the keyboard', async () => {
       const path = screen.prepare()
-      const mounted = await mountView(App, path, [], { knownAccount: screen.knownAccount ?? true })
+      const mounted = await mountView(App, path, [], {
+        knownAccount: screen.knownAccount ?? true,
+        operator: screen.session === 'operator',
+      })
       wrapper = mounted.wrapper
       await flushPromises()
       // «Loaded» state: the screen is on display and nothing says it is still loading (aria-busy).

@@ -10,7 +10,15 @@ export function membership(
   rol: 'dueno' | 'colaborador' | 'cliente',
   colaborador: string | null = null,
 ) {
-  return { id, nombre, enlace: nombre.toLowerCase().replace(/\s+/g, '-'), rol, colaborador }
+  return {
+    id,
+    nombre,
+    enlace: nombre.toLowerCase().replace(/\s+/g, '-'),
+    rol,
+    colaborador,
+    bloqueada: false,
+    tiene_actividad: null,
+  }
 }
 
 export const OWNER_SHOP = membership(SHOP_A, 'Pura Navaja', 'dueno')

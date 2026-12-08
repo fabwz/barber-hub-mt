@@ -52,6 +52,10 @@ return [
         'title' => 'Oferta vencida',
         'detail' => 'La oferta caducó antes de recibir su respuesta.',
     ],
+    'barberia-bloqueada' => [
+        'title' => 'Barbería no disponible',
+        'detail' => 'Esta barbería no está disponible en este momento.',
+    ],
     'contrasena-temporal' => [
         'title' => 'Contraseña temporal',
         'detail' => 'Debe cambiar su contraseña temporal antes de usar el resto de la aplicación.',
@@ -63,6 +67,10 @@ return [
     'colaborador-con-reservas' => [
         'title' => 'Colaborador con reservas',
         'detail' => 'El colaborador tiene reservas confirmadas por atender. Reprográmelas o cancélelas antes de desactivarlo.',
+    ],
+    'ausencia-con-reservas' => [
+        'title' => 'Bloqueo sobre reservas',
+        'detail' => 'El bloqueo cae sobre reservas del colaborador. Reprográmelas o cancélelas antes de guardarlo.',
     ],
     'datos-invalidos' => [
         'title' => 'Datos inválidos',

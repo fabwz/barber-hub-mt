@@ -17,6 +17,7 @@ final class PaymentNames
         'rechazado' => PaymentStatus::Rejected,
         'fallido' => PaymentStatus::Failed,
         'reembolsado' => PaymentStatus::Refunded,
+        'vencido' => PaymentStatus::Expired,
     ];
 
     /** @var array<string, PaymentMethod> */

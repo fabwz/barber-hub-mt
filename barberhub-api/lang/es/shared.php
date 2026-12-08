@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 return [
 
+    'barbershop_blocked' => 'Esta barbería no está disponible en este momento.',
     'invalid_identifier' => 'El identificador no es válido.',
     'file_not_found' => 'El archivo no existe.',
     'money_negative' => 'El monto no puede ser negativo.',

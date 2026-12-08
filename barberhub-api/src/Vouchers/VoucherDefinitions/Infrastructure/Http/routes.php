@@ -7,7 +7,7 @@ use Src\Vouchers\VoucherDefinitions\Infrastructure\Http\Controllers\VoucherDefin
 
 // Administration: only the owner of the barbershop. The "role" middleware goes after "barbershop", which sets the role it reads.
 Route::prefix('barberias/{barberia}/administracion/bonos')
-    ->middleware(['auth:sanctum', 'barbershop', 'role:owner'])
+    ->middleware(['auth:sanctum', 'barbershop:member,closed', 'role:owner'])
     ->name('vouchers.definitions.')
     ->controller(VoucherDefinitionController::class)
     ->whereUuid(['barberia', 'bono'])

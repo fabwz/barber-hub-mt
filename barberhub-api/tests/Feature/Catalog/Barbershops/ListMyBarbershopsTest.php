@@ -38,7 +38,7 @@ final class ListMyBarbershopsTest extends TestCase
         $this->getJson(self::ENDPOINT, $this->bearer($this->ana))
             ->assertOk()
             ->assertExactJson(['data' => [
-                ['id' => $puraNavaja, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'dueno', 'colaborador' => null],
+                ['id' => $puraNavaja, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'dueno', 'colaborador' => null, 'bloqueada' => false, 'tiene_actividad' => null],
             ]]);
     }
 
@@ -56,9 +56,9 @@ final class ListMyBarbershopsTest extends TestCase
         $this->getJson(self::ENDPOINT, $this->bearer($this->ana))
             ->assertOk()
             ->assertExactJson(['data' => [
-                ['id' => $corte, 'nombre' => 'Barbería Corte Fino', 'enlace' => 'corte-fino', 'rol' => 'colaborador', 'colaborador' => $profile],
-                ['id' => $fadeLab, 'nombre' => 'Barbería Fade Lab', 'enlace' => 'fade-lab', 'rol' => 'cliente', 'colaborador' => null],
-                ['id' => $puraNavaja, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'dueno', 'colaborador' => null],
+                ['id' => $corte, 'nombre' => 'Barbería Corte Fino', 'enlace' => 'corte-fino', 'rol' => 'colaborador', 'colaborador' => $profile, 'bloqueada' => false, 'tiene_actividad' => null],
+                ['id' => $fadeLab, 'nombre' => 'Barbería Fade Lab', 'enlace' => 'fade-lab', 'rol' => 'cliente', 'colaborador' => null, 'bloqueada' => false, 'tiene_actividad' => null],
+                ['id' => $puraNavaja, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'dueno', 'colaborador' => null, 'bloqueada' => false, 'tiene_actividad' => null],
             ]]);
     }
 

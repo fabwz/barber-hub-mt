@@ -31,13 +31,13 @@ const links = computed<AccountLink[]>(() => [
 
 const signingOut = ref(false)
 
-/** Revokes the token (the session store clears it whatever the API answers) and goes home. */
+/** Revokes the token (the session store clears it whatever the API answers) and goes to the sign-in page. */
 async function logout(): Promise<void> {
   if (signingOut.value) return
   signingOut.value = true
   try {
     await session.logout()
-    await router.replace('/')
+    await router.replace({ name: 'login' })
   } finally {
     signingOut.value = false
   }

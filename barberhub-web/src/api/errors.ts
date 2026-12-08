@@ -25,7 +25,14 @@ export interface ApiErrorInit {
   reservations?: unknown[]
   reservationsTotal?: number
   retryAfter?: number | null
+  shop?: BlockedShop | null
   cause?: unknown
+}
+
+/** What the 409 `barberia-bloqueada` of the public link says of the barbershop: its name and its city, nothing else. */
+export interface BlockedShop {
+  name: string
+  city: string
 }
 
 export class ApiError extends Error {
@@ -47,6 +54,8 @@ export class ApiError extends Error {
   readonly reservationsTotal: number
   /** Segundos de espera del encabezado `Retry-After` (429); null si no vino. */
   readonly retryAfter: number | null
+  /** Name and city of the barbershop, only in the 409 `barberia-bloqueada` of its public link (`nombre`, `ciudad`). */
+  readonly shop: BlockedShop | null
 
   constructor(init: ApiErrorInit) {
     const title = init.title ?? FALLBACK.title
@@ -63,6 +72,7 @@ export class ApiError extends Error {
     this.reservations = init.reservations ?? []
     this.reservationsTotal = init.reservationsTotal ?? 0
     this.retryAfter = init.retryAfter ?? null
+    this.shop = init.shop ?? null
   }
 }
 
@@ -76,6 +86,18 @@ export const TEMPORARY_PASSWORD_TYPE = 'contrasena-temporal'
 /** El 403 `contrasena-temporal`: la cuenta debe cambiar su contraseña antes de usar el resto. */
 export function isTemporaryPasswordError(error: ApiError): boolean {
   return error.status === 403 && error.type.endsWith(TEMPORARY_PASSWORD_TYPE)
+}
+
+/** Tipo estable del 409 de una barbería bloqueada por falta de pago del alquiler (RF-59, PL-08). */
+export const BARBERSHOP_BLOCKED_TYPE = 'barberia-bloqueada'
+
+/** El 409 `barberia-bloqueada`: la barbería no está disponible y lo que sigue depende del rol de la persona. */
+export function isBarbershopBlockedError(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.type.endsWith(BARBERSHOP_BLOCKED_TYPE)
+  )
 }
 
 /** Fallo de red: la petición no obtuvo respuesta. */
@@ -105,6 +127,13 @@ function readFieldErrors(value: unknown): Record<string, string[]> {
     }
   }
   return result
+}
+
+/** El nombre y la ciudad que el 409 del enlace público trae; sin los dos, ninguno. */
+function readShop(body: Record<string, unknown>): BlockedShop | null {
+  const name = asNonEmptyString(body.nombre)
+  const city = asNonEmptyString(body.ciudad)
+  return name !== undefined && city !== undefined ? { name, city } : null
 }
 
 /** `Retry-After` en segundos, o una fecha HTTP convertida a los segundos que faltan. */
@@ -147,5 +176,6 @@ export async function readApiError(response: Response): Promise<ApiError> {
     reservations: Array.isArray(body.reservas) ? body.reservas : [],
     reservationsTotal: typeof body.total_reservas === 'number' ? body.total_reservas : 0,
     retryAfter: readRetryAfter(response.headers.get('Retry-After')),
+    shop: response.status === 409 ? readShop(body) : null,
   })
 }

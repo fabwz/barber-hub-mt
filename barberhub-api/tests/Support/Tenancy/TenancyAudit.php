@@ -60,7 +60,10 @@ final class TenancyAudit
                 default => 'barbershop',
             };
 
-            if (! in_array($expected, $route->gatherMiddleware(), true)) {
+            // The mode is followed by what the route lets through while the barbershop is blocked (`barbershop:customer,customer-own`).
+            $declared = array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && ($middleware === $expected || str_starts_with($middleware, $expected.',') || ($expected === 'barbershop' && str_starts_with($middleware, 'barbershop:member,'))));
+
+            if ($declared === []) {
                 $violations[] = "{$name}: is without the {$expected} middleware";
             }
 

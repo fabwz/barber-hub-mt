@@ -220,6 +220,8 @@ final class PublicAvailabilityTest extends TestCase
         $this->insertCollaborator($this->puraNavaja, 'Sofía', [$service], [[1, '09:00', '10:00']]);
 
         $count = function () use ($service): int {
+            // Each call stands for a request of its own: the memory of the staff does not outlive the request.
+            $this->app->forgetScopedInstances();
             DB::flushQueryLog();
             DB::enableQueryLog();
             $this->getJson($this->url($this->puraNavaja, $service, '2030-03-01'))->assertOk()->assertJsonPath('data.dias_siguientes', []);
@@ -244,7 +246,7 @@ final class PublicAvailabilityTest extends TestCase
         $route = app('router')->getRoutes()->getByName('availability.slots.index');
 
         $this->assertNotNull($route);
-        $this->assertContains('barbershop:public', $route->gatherMiddleware());
+        $this->assertContains('barbershop:public,closed', $route->gatherMiddleware());
         $this->assertSame([], array_values(array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'auth'))));
         $this->assertContains('GET api/v1/barberias/{barberia}/disponibilidad', TenantResources::PUBLIC_ROUTES);
     }

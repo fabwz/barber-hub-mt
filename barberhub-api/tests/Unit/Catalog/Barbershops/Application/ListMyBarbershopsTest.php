@@ -12,6 +12,7 @@ use Src\Catalog\Barbershops\Application\DTOs\MyBarbershop;
 use Src\Catalog\Barbershops\Application\UseCases\ListMyBarbershops;
 use Tests\Support\Catalog\InMemoryBarbershopSummaryReader;
 use Tests\Support\Catalog\InMemoryCollaboratorProfiles;
+use Tests\Support\Catalog\InMemoryCustomerActivity;
 
 final class ListMyBarbershopsTest extends TestCase
 {
@@ -22,6 +23,7 @@ final class ListMyBarbershopsTest extends TestCase
             $this->memberships(new BarbershopRole('b-2', 'customer'), new BarbershopRole('b-1', 'owner')),
             $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab'), new BarbershopSummary('b-2', 'Pura Navaja', 'pura-navaja')),
             $this->profiles(['b-1' => 'c-1', 'b-2' => 'c-2']),
+            new InMemoryCustomerActivity,
         );
 
         $this->assertEquals(
@@ -35,7 +37,7 @@ final class ListMyBarbershopsTest extends TestCase
     {
         $reader = $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab'));
 
-        $this->assertSame([], new ListMyBarbershops($this->memberships(), $reader, $this->profiles([]))->execute('u-1'));
+        $this->assertSame([], new ListMyBarbershops($this->memberships(), $reader, $this->profiles([]), new InMemoryCustomerActivity)->execute('u-1'));
         $this->assertNull($reader->asked());
     }
 
@@ -46,6 +48,7 @@ final class ListMyBarbershopsTest extends TestCase
             $this->memberships(new BarbershopRole('b-1', 'owner')),
             $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab'), new BarbershopSummary('b-9', 'Ajena', 'ajena')),
             $this->profiles([]),
+            new InMemoryCustomerActivity,
         );
 
         $this->assertEquals([new MyBarbershop('b-1', 'Fade Lab', 'fade-lab', 'owner', null)], $useCase->execute('u-1'));
@@ -56,7 +59,7 @@ final class ListMyBarbershopsTest extends TestCase
     {
         $reader = $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab'));
 
-        new ListMyBarbershops($this->memberships(new BarbershopRole('b-1', 'owner')), $reader, $this->profiles([]))->execute('u-1');
+        new ListMyBarbershops($this->memberships(new BarbershopRole('b-1', 'owner')), $reader, $this->profiles([]), new InMemoryCustomerActivity)->execute('u-1');
 
         $this->assertSame(['b-1'], $reader->asked());
     }
@@ -69,6 +72,7 @@ final class ListMyBarbershopsTest extends TestCase
             $this->memberships(new BarbershopRole('b-1', 'owner'), new BarbershopRole('b-2', 'customer'), new BarbershopRole('b-3', 'collaborator')),
             $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab'), new BarbershopSummary('b-2', 'Corte', 'corte'), new BarbershopSummary('b-3', 'Pura Navaja', 'pura-navaja')),
             $profiles,
+            new InMemoryCustomerActivity,
         );
 
         $list = $useCase->execute('u-1');
@@ -84,9 +88,33 @@ final class ListMyBarbershopsTest extends TestCase
             $this->memberships(new BarbershopRole('b-1', 'owner')),
             $this->reader(new BarbershopSummary('b-1', 'Fade Lab', 'fade-lab')),
             $this->profiles([]),
+            new InMemoryCustomerActivity,
         );
 
         $this->assertNull($useCase->execute('u-1')[0]->collaboratorId);
+    }
+
+    /** A blocked barbershop stays in the list and says so; its customer is told whether they have anything there, and only they cost the lookup (PL-09, RF-43). */
+    public function test_a_blocked_barbershop_stays_in_the_list_with_the_activity_of_its_customer(): void
+    {
+        $activity = new InMemoryCustomerActivity(['b-1']);
+        $useCase = new ListMyBarbershops(
+            $this->memberships(new BarbershopRole('b-1', 'customer'), new BarbershopRole('b-2', 'customer'), new BarbershopRole('b-3', 'owner'), new BarbershopRole('b-4', 'customer')),
+            $this->reader(
+                new BarbershopSummary('b-1', 'Con actividad', 'con-actividad', true),
+                new BarbershopSummary('b-2', 'Sin actividad', 'sin-actividad', true),
+                new BarbershopSummary('b-3', 'Del dueño', 'del-dueno', true),
+                new BarbershopSummary('b-4', 'Abierta', 'abierta'),
+            ),
+            $this->profiles([]),
+            $activity,
+        );
+
+        $list = $useCase->execute('u-1');
+
+        $this->assertSame([true, true, true, false], array_map(fn (MyBarbershop $shop): bool => $shop->blocked, $list));
+        $this->assertSame([true, false, null, null], array_map(fn (MyBarbershop $shop): ?bool => $shop->hasActivity, $list));
+        $this->assertSame([['u-1', 'b-1'], ['u-1', 'b-2']], $activity->asked);
     }
 
     /** Fake the roles of the person. */

@@ -2,15 +2,19 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { isApiError, type ApiError } from '@/api'
 import { networkError } from '@/api/errors'
-import type { Payment } from '@/composables/usePayment'
 
 export const POLLING_INTERVAL_MS = 3000
+
+/** What the wait needs of a payment: its status. The payment of a reservation, of a voucher and of the rent all have it. */
+interface Checked {
+  estado: string
+}
 
 interface Options {
   /** True while there is a payment to wait for: pending and the reservation not expired. */
   active: () => boolean
   /** Reads the payment status once. */
-  check: () => Promise<Payment | null>
+  check: () => Promise<Checked | null>
   intervalMs?: number
   /** Automatic checks to make before giving up the wait; without it the wait has no limit. */
   maxChecks?: number

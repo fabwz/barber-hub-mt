@@ -1,0 +1,86 @@
+token de caja@teresita.test obtenido: 9|uJXZ…(oculto)
+
+################ MEDICIÓN A: proveedor RÁPIDO ################
+{"mode":"fast"}
+A health #1  (código, segundos): 200 0.109099
+A health #2  (código, segundos): 200 0.077070
+A health #3  (código, segundos): 200 0.066196
+A POST borrador-ia #1 (código, segundos): 200 0.273860
+A POST borrador-ia #2 (código, segundos): 200 0.103848
+A POST borrador-ia #3 (código, segundos): 200 0.103173
+cuerpo de la última respuesta: {"data":{"texto":"1 leche","metodo_pago":"efectivo","cliente_mencionado":null,"cliente":null,"lineas":[{"producto_id":"01a233dc-88cb-71cf-8b62-181466a32864","nombre":"Leche entera 1 L","mencionado":"leche","cantidad":1,"precio_unitario":950,"subtotal":950,"disponible_para_vender":30,"alcanza":true}],"no_encontrados":[],"total":950,"cabe_en_fiado":null,"avisos":[],"listo_para_confirmar":true,"confi
+proveedor falso, conteo: {"mode":"fast","started":3,"finished":3,"log":[{"t_inicio":1796167911.834,"modo":"fast","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167912.047,"modo":"fast","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc
+
+################ MEDICIÓN B: proveedor LENTO (20 s por llamada) ################
+{"mode":"slow"}
+t+0.0s: lanzadas 5 peticiones simultáneas a POST /ventas/borrador-ia
+
+--- GET /health, una por segundo (el tiempo es lo que tardó en responder) ---
+t+0.3s  GET health -> código 200, 17.327028s
+t+1.3s  GET health -> código 200, 16.714754s
+t+2.4s  GET health -> código 200, 15.273090s
+t+3.4s  GET health -> código 200, 14.579033s
+t+4.5s  GET health -> código 200, 15.124494s
+t+5.5s  GET health -> código 200, 12.285652s
+t+6.6s  GET health -> código 200, 12.342888s
+t+7.6s  GET health -> código 200, 10.337703s
+t+8.7s  GET health -> código 200, 10.289373s
+t+9.8s  GET health -> código 200, 9.200992s
+t+10.8s  GET health -> código 200, 8.202430s
+t+11.9s  GET health -> código 200, 7.697844s
+t+13.0s  GET health -> código 200, 6.634949s
+t+14.0s  GET health -> código 200, 5.747736s
+t+15.1s  GET health -> código 200, 5.390759s
+t+16.2s  GET health -> código 200, 4.179652s
+t+17.4s  GET health -> código 200, 3.069493s
+t+18.6s  GET health -> código 200, 1.637873s
+t+19.7s  GET health -> código 200, 1.179011s
+t+21.0s  GET health -> código 200, 0.479880s
+t+22.1s  GET health -> código 200, 0.128484s
+t+23.2s  GET health -> código 200, 0.110178s
+t+24.2s  GET health -> código 200, 0.086540s
+t+25.3s  GET health -> código 200, 0.098766s
+t+26.4s  GET health -> código 200, 0.154596s
+t+27.5s  GET health -> código 200, 0.104631s
+t+28.5s  GET health -> código 200, 0.107404s
+t+29.6s  GET health -> código 200, 0.100729s
+t+30.7s  GET health -> código 200, 0.104710s
+t+31.7s  GET health -> código 200, 0.118862s
+
+--- POST /tokens (login) durante la carga ---
+t+13.0s  POST tokens (login) -> código 201, 7.629919s
+t+3.4s  POST tokens (login) -> código 201, 15.423803s
+
+--- POST /ventas/borrador-ia (5 simultáneas) ---
+t+0.1s -> POST #1 terminó tras 16.877050s, código 503
+t+0.1s -> POST #2 terminó tras 16.777279s, código 503
+t+0.1s -> POST #3 terminó tras 16.761080s, código 503
+t+0.1s -> POST #4 terminó tras 16.718717s, código 503
+t+0.2s -> POST #5 terminó tras 16.714768s, código 503
+
+--- pg_stat_activity (pid | estado | s con la transacción abierta | s en el estado | consulta) ---
+== pg_stat_activity en t+3.4s ==
+2623|idle in transaction|3.5|3.5|select * from "ampliaciones_limite" where "revertida_at" is 
+2624|idle in transaction|3.5|3.5|select * from "ampliaciones_limite" where "revertida_at" is 
+2625|idle in transaction|3.5|3.5|select * from "ampliaciones_limite" where "revertida_at" is 
+2626|idle in transaction|3.5|3.5|select * from "ampliaciones_limite" where "revertida_at" is 
+2627|idle in transaction|3.5|3.5|select * from "ampliaciones_limite" where "revertida_at" is 
+== pg_stat_activity en t+8.7s ==
+2623|idle in transaction|8.8|8.8|select * from "ampliaciones_limite" where "revertida_at" is 
+2624|idle in transaction|8.8|8.8|select * from "ampliaciones_limite" where "revertida_at" is 
+2625|idle in transaction|8.8|8.8|select * from "ampliaciones_limite" where "revertida_at" is 
+2626|idle in transaction|8.8|8.8|select * from "ampliaciones_limite" where "revertida_at" is 
+2627|idle in transaction|8.8|8.8|select * from "ampliaciones_limite" where "revertida_at" is 
+== pg_stat_activity en t+14.0s ==
+2623|idle in transaction|14.1|14.1|select * from "ampliaciones_limite" where "revertida_at" is 
+2624|idle in transaction|14.1|14.1|select * from "ampliaciones_limite" where "revertida_at" is 
+2625|idle in transaction|14.1|14.1|select * from "ampliaciones_limite" where "revertida_at" is 
+2626|idle in transaction|14.1|14.1|select * from "ampliaciones_limite" where "revertida_at" is 
+2627|idle in transaction|14.1|14.1|select * from "ampliaciones_limite" where "revertida_at" is 
+== pg_stat_activity en t+19.8s ==
+
+--- proveedor falso, conteo ---
+{"mode":"slow","started":10,"finished":0,"log":[{"t_inicio":1796167914.136,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167914.142,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167914.149,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167914.162,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167914.173,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167922.639,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:generateContent","clave":"clave-falsa-poc"},{"t_inicio":1796167922.646,"modo":"slow","ruta":"\/v1beta\/models\/gemini-3.8-flash:
+--- hecho; modo del proveedor falso vuelto a rápido ---
+{"mode":"fast"}
+iniciadas=10 terminadas=0 inicios: t+0.00s, t+0.01s, t+0.01s, t+0.03s, t+0.04s, t+8.50s, t+8.51s, t+8.52s, t+8.53s, t+8.54s

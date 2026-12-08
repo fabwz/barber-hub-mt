@@ -29,12 +29,20 @@ use Src\Shared\Domain\ValueObjects\TimeRange;
 use Src\Shared\Domain\ValueObjects\UserId;
 use stdClass;
 
-final readonly class EloquentCollaboratorRepository implements CollaboratorRepository
+final class EloquentCollaboratorRepository implements CollaboratorRepository
 {
     private const string EXCLUSION_VIOLATION = '23P01';
 
+    /**
+     * What `activeOffering` already read in this request, by barbershop and service. The provider registers the repository
+     * as `scoped`, so the container drops it with the request or the queued job; nothing outlives them.
+     *
+     * @var array<string, list<Collaborator>>
+     */
+    private array $offering = [];
+
     /** Receive the port that tells which barbershop the operation belongs to. */
-    public function __construct(private BarbershopContext $context) {}
+    public function __construct(private readonly BarbershopContext $context) {}
 
     /** Generate a time-ordered UUID for a new collaborator. */
     public function nextId(): CollaboratorId
@@ -49,6 +57,7 @@ final readonly class EloquentCollaboratorRepository implements CollaboratorRepos
     public function save(Collaborator $collaborator): void
     {
         $barbershopId = $this->context->current()->value;
+        $this->offering = [];
 
         try {
             DB::transaction(function () use ($collaborator, $barbershopId): void {
@@ -115,11 +124,25 @@ final readonly class EloquentCollaboratorRepository implements CollaboratorRepos
     }
 
     /**
-     * List the active collaborators of the current barbershop who offer the service, from the oldest to the newest.
+     * List the active collaborators of the current barbershop who offer the service, from the oldest to the newest. The
+     * availability asks twice for the same list in a request (the names and the shifts), so the read is kept for the
+     * rest of the request, under a key with the barbershop and the service; `save` forgets it.
      *
      * @return list<Collaborator>
      */
     public function activeOffering(OfferedServiceId $service): array
+    {
+        $key = $this->context->current()->value.'|'.$service->value;
+
+        return $this->offering[$key] ??= $this->readActiveOffering($service);
+    }
+
+    /**
+     * Read the active collaborators who offer the service from the database.
+     *
+     * @return list<Collaborator>
+     */
+    private function readActiveOffering(OfferedServiceId $service): array
     {
         $query = $this->ofBarbershop()
             ->where('is_active', true)

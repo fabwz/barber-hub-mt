@@ -23,9 +23,17 @@ interface Props {
   signingOut?: boolean
   /** Where «Mi cuenta» leads. Without it the panel has no such row (the customer bar links it in the bar). */
   accountLink?: RouteLocationRaw
+  /** The links already include «Mi cuenta» (the operator's bar): on a phone the row would repeat it, so only desktop shows it. */
+  accountLinkDesktopOnly?: boolean
 }
 
-const { name = '', links = [], signingOut = false, accountLink } = defineProps<Props>()
+const {
+  name = '',
+  links = [],
+  signingOut = false,
+  accountLink,
+  accountLinkDesktopOnly = false,
+} = defineProps<Props>()
 
 const emit = defineEmits<{
   logout: []
@@ -129,7 +137,8 @@ const triggerClasses = computed(() => [
       <RouterLink
         v-if="accountLink"
         :to="accountLink"
-        class="flex min-h-12 w-full items-center gap-3 rounded-field px-3 text-base text-fg no-underline transition-colors duration-150 ease-out hover:bg-elevated md:min-h-11 md:text-sm"
+        class="min-h-12 w-full items-center gap-3 rounded-field px-3 text-base text-fg no-underline transition-colors duration-150 ease-out hover:bg-elevated md:min-h-11 md:text-sm"
+        :class="accountLinkDesktopOnly ? 'hidden md:flex' : 'flex'"
         @click="close"
       >
         <CircleUser :size="18" :stroke-width="1.5" class="text-fg-muted" aria-hidden="true" />

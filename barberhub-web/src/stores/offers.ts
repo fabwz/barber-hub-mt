@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { api, isApiError, type components } from '@/api'
 import { dateOf } from '@/composables/format'
+import { useActiveShopStore } from '@/stores/activeShop'
 
 export type Offer = components['schemas']['OfertaDeEspera']
 
@@ -78,7 +79,6 @@ export const useOffersStore = defineStore('offers', () => {
 
   // `reset()` bumps the generation so an answer that arrives after it (a logout, another account) is dropped.
   let generation = 0
-  let pendingShops: Promise<void> | null = null
   const askedBarbers = new Set<string>()
 
   /** The offer that the pop-up shows: the first one that is not hidden nor waiting for a payment. */
@@ -138,7 +138,6 @@ export const useOffersStore = defineStore('offers', () => {
   /** Forgets everything: the person who leaves or changes must never see the offers of the other. */
   function reset(): void {
     generation += 1
-    pendingShops = null
     offers.value = []
     shops.value = []
     services.value = {}
@@ -149,29 +148,22 @@ export const useOffersStore = defineStore('offers', () => {
 
   // —— Shops and names ——
 
-  async function fetchShops(current: number): Promise<void> {
-    try {
-      const { data } = await api.GET('/mis-barberias')
-      if (current !== generation) return
-      shops.value = data!.data.map((item) => ({
-        id: item.id,
-        name: item.nombre,
-        link: item.enlace,
-        role: item.rol,
-      }))
-    } catch {
-      // Quiet: without the list nothing can be named, and the next event or return asks again.
-    }
-  }
-
-  /** Reads `/mis-barberias` (every role). Two calls at once share one request. */
-  function loadShops(): Promise<void> {
-    if (pendingShops !== null) return pendingShops
-    const request = fetchShops(generation).finally(() => {
-      if (pendingShops === request) pendingShops = null
-    })
-    pendingShops = request
-    return request
+  /**
+   * Reads `/mis-barberias` (every role) through the store of the active shop, so a read already under way is shared and
+   * not asked twice. It always reads again (`silent`: a store that is `ready` keeps its data and its status). A failure is
+   * quiet: without the list nothing can be named, and the next event or return asks again.
+   */
+  async function loadShops(): Promise<void> {
+    const current = generation
+    const active = useActiveShopStore()
+    await active.loadStaffShops(true)
+    if (current !== generation || active.status !== 'ready') return
+    shops.value = active.memberships.map((item) => ({
+      id: item.id,
+      name: item.name,
+      link: item.link,
+      role: item.role,
+    }))
   }
 
   /** The shop of an event. One that is not known is asked for once before it is given up. */

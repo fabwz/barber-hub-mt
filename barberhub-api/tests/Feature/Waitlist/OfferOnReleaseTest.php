@@ -258,6 +258,30 @@ final class OfferOnReleaseTest extends TestCase
             && $event->expiresAt->format('H:i') === '08:15');
     }
 
+    /**
+     * A blocked barbershop offers no space (PL-08): the space freed by a cancellation stays public and nobody in the line is offered it; once the
+     * barbershop is unblocked the next release is offered as always, and the first of the line keeps their place (RF-31, PL-11).
+     */
+    public function test_a_blocked_barbershop_creates_no_offer_and_offers_again_when_unblocked(): void
+    {
+        DB::table('barbershops')->where('id', $this->puraNavaja)->update(['blocked_at' => '2030-03-01 00:10:00-06']);
+        $this->freeTheSpace();
+        $listener = $this->app->make(OfferSpaceReleased::class);
+
+        $listener->handle($this->releasedSpace());
+
+        $this->assertSame([], $this->offerRows());
+        $this->assertSame(['waiting', 'waiting', 'waiting'], [$this->entryStatus($this->anaEntry), $this->entryStatus($this->luisEntry), $this->entryStatus($this->beaEntry)]);
+
+        DB::table('barbershops')->where('id', $this->puraNavaja)->update(['blocked_at' => null]);
+        $listener->handle($this->releasedSpace());
+
+        $offers = $this->offerRows();
+        $this->assertCount(1, $offers);
+        $this->assertSame($this->anaEntry, $offers[0]->waitlist_entry_id);
+        $this->assertSame('offered', $this->entryStatus($this->anaEntry));
+    }
+
     /** Processing the same event twice, as the retry of a queue may, does not duplicate the offer (RNF-09). */
     public function test_processing_the_same_event_twice_offers_once(): void
     {

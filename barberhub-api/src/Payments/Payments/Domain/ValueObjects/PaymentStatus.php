@@ -12,6 +12,9 @@ enum PaymentStatus: string
     case Failed = 'failed';
     case Refunded = 'refunded';
 
+    /** Only a rent payment expires (RF-59): one that stayed pending past its validity. The payments of reservations never reach it. */
+    case Expired = 'expired';
+
     /**
      * Statuses a payment in this one can move to; the final statuses have none.
      *
@@ -20,9 +23,9 @@ enum PaymentStatus: string
     public function next(): array
     {
         return match ($this) {
-            self::Pending => [self::Approved, self::Rejected, self::Failed],
+            self::Pending => [self::Approved, self::Rejected, self::Failed, self::Expired],
             self::Approved => [self::Refunded],
-            self::Rejected, self::Failed, self::Refunded => [],
+            self::Rejected, self::Failed, self::Refunded, self::Expired => [],
         };
     }
 

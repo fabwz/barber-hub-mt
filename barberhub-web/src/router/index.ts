@@ -1,16 +1,32 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
+import { useAccountStore } from '@/stores/account'
 import { useActiveShopStore } from '@/stores/activeShop'
 import { useSessionStore } from '@/stores/session'
-import HomeView from '@/views/HomeView.vue'
 import { installGuards } from './guard'
+import { homeOfPerson } from './home'
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'home', component: HomeView },
+  {
+    // No screen of its own: without a session the sign-in page, with one the first screen of the role of the person.
+    // The guard runs first, so a temporary password or a platform operator never reaches this redirect.
+    path: '/',
+    name: 'home',
+    meta: { public: true },
+    component: () => import('@/views/RootRedirectView.vue'),
+    beforeEnter: () => (useSessionStore().isAuthenticated ? homeOfPerson() : { name: 'login' }),
+  },
   {
     path: '/b/:enlace',
     name: 'shop',
     component: () => import('@/views/ShopView.vue'),
+    meta: { public: true },
+  },
+  {
+    // The shop is blocked for unpaid rent (RF-59, PL-08): what the customer sees instead of the shop. Public, like the shop.
+    path: '/b/:enlace/no-disponible',
+    name: 'shop-blocked',
+    component: () => import('@/views/ShopBlockedView.vue'),
     meta: { public: true },
   },
   {
@@ -29,7 +45,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/b/:enlace/bonos',
     name: 'vouchers',
     component: () => import('@/views/VouchersView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, blockedMode: 'customer-own' },
   },
   {
     path: '/b/:enlace/bonos/:bono/compra',
@@ -41,19 +57,19 @@ export const routes: RouteRecordRaw[] = [
     path: '/b/:enlace/mis-reservas',
     name: 'my-bookings',
     component: () => import('@/views/MyBookingsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, blockedMode: 'customer-own' },
   },
   {
     path: '/b/:enlace/mis-reservas/:reserva',
     name: 'booking-detail',
     component: () => import('@/views/BookingDetailView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, blockedMode: 'customer-own' },
   },
   {
     path: '/b/:enlace/lista-de-espera',
     name: 'waitlist',
     component: () => import('@/views/WaitlistView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, blockedMode: 'customer-own' },
   },
   {
     path: '/pago/retorno',
@@ -86,6 +102,26 @@ export const routes: RouteRecordRaw[] = [
     meta: { public: true, guestOnly: true },
   },
   {
+    // Both are reachable with or without a session: the link of the email may be opened on any browser.
+    path: '/olvide-mi-contrasena',
+    name: 'forgot-password',
+    component: () => import('@/views/ForgotPasswordView.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/restablecer-contrasena',
+    name: 'reset-password',
+    component: () => import('@/views/ResetPasswordView.vue'),
+    meta: { public: true },
+  },
+  {
+    // The link of the email of an invitation (RF-06): the person has no account yet, or may open it on any browser.
+    path: '/aceptar-invitacion',
+    name: 'accept-invitation',
+    component: () => import('@/views/AcceptInvitationView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/preferencias',
     name: 'preferences',
     component: () => import('@/views/PreferencesView.vue'),
@@ -116,6 +152,8 @@ export const routes: RouteRecordRaw[] = [
         name: 'account-notices',
         component: () => import('@/views/account/AccountNoticesView.vue'),
         beforeEnter: async () => {
+          // The operator has no reservations either: no reminders to choose.
+          if (useAccountStore().platformOperator === true) return { name: 'account-data' }
           const shops = useActiveShopStore()
           if (shops.status === 'idle' && shops.activeId !== null) await shops.loadStaffShops()
           return shops.active === null ? true : { name: 'account-data' }
@@ -125,6 +163,32 @@ export const routes: RouteRecordRaw[] = [
         path: 'apariencia',
         name: 'account-appearance',
         component: () => import('@/views/account/AccountAppearanceView.vue'),
+      },
+    ],
+  },
+  {
+    // The frame of the platform operator (#303, RF-55): its own navigation, no shop selector. The address is open to any
+    // session; whoever is not an operator reads «acceso denegado» (the API answers 403) and sees none of its links.
+    path: '/plataforma',
+    component: () => import('@/views/PlatformView.vue'),
+    meta: { requiresAuth: true, platform: true },
+    redirect: { name: 'platform-shops' },
+    children: [
+      {
+        path: 'barberias',
+        name: 'platform-shops',
+        component: () => import('@/views/PlatformShopsView.vue'),
+      },
+      // «nueva» before `:inquilino`, so it is never read as the id of a shop.
+      {
+        path: 'barberias/nueva',
+        name: 'platform-shop-new',
+        component: () => import('@/views/PlatformShopFormView.vue'),
+      },
+      {
+        path: 'barberias/:inquilino',
+        name: 'platform-shop',
+        component: () => import('@/views/PlatformShopDetailView.vue'),
       },
     ],
   },
@@ -141,6 +205,29 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/components/ReservationPanel.vue'),
       },
     ],
+  },
+  {
+    // «Alquiler» (#308, RF-59): the only screen the owner of a blocked shop reaches, also open when the shop works. The
+    // collaborator has no way in: the notice of the block is theirs.
+    path: '/barberias/:barberia/alquiler',
+    name: 'staff-rent',
+    component: () => import('@/views/StaffRentView.vue'),
+    meta: { requiresAuth: true, requiresStaffShop: true, requiresOwner: true, blockedOk: true },
+  },
+  {
+    // The collaborator of a blocked shop reaches nothing of it (RF-59, PL-08): every route of the shop leads here.
+    path: '/barberias/:barberia/bloqueada',
+    name: 'staff-blocked',
+    component: () => import('@/views/StaffBlockedView.vue'),
+    meta: { requiresAuth: true, requiresStaffShop: true, blockedOk: true },
+  },
+  {
+    // «Reserva asistida» (#102, RF-12): only the owner registers a reservation for a person without an account. It has
+    // its own address, outside `/agenda`, so it is never read as the id of a reservation of the panel.
+    path: '/barberias/:barberia/reserva-asistida',
+    name: 'staff-assisted-booking',
+    component: () => import('@/views/AssistedBookingView.vue'),
+    meta: { requiresAuth: true, requiresStaffShop: true, requiresOwner: true },
   },
   {
     // The services of a shop (#76, RF-03): only the owner. The form has its own address, new and edit.
@@ -193,6 +280,18 @@ export const routes: RouteRecordRaw[] = [
         path: 'colaboradores/:colaborador',
         name: 'staff-team-member-edit',
         component: () => import('@/views/TeamMemberFormView.vue'),
+      },
+      {
+        // Invite by email, the pending ones and cancelling them (#100, RF-06).
+        path: 'invitaciones',
+        name: 'staff-team-invitations',
+        component: () => import('@/views/TeamInvitationsView.vue'),
+      },
+      {
+        // Block the agenda of a collaborator by hours or by days, and the reservations to resolve (#101, RF-07).
+        path: 'bloqueos',
+        name: 'staff-team-absences',
+        component: () => import('@/views/TeamAbsencesView.vue'),
       },
     ],
   },

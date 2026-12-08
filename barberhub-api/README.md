@@ -102,10 +102,23 @@ Se definen en `.env`, copia de `.env.example`. El `.env` no se versiona y nunca 
 | `DB_ADMIN_USERNAME` | Rol dueño de las tablas, usado por las migraciones (`--database=pgsql_admin`). | `barberhub_owner` | No |
 | `DB_ADMIN_PASSWORD` | Contraseña del rol dueño. | _(vacía)_ | **Sí** |
 | `QUEUE_CONNECTION` | Controlador de la cola. Es `database` de forma provisional (RD-11 y PD-03 están pendientes): vence las reservas temporales, ofrece los espacios liberados y vence las ofertas de la lista de espera. Hay que levantar un worker con `php artisan queue:work`; sin él nada de eso ocurre en desarrollo. Las pruebas usan `sync`. | `database` | No |
+| `BROADCAST_CONNECTION` | Controlador de difusión de la agenda en vivo (RF-36, [ADR 0012](../docs/adr/0012-live-agenda-with-reverb.md)). `reverb` publica por el servidor WebSocket; `null` no publica nada (es el valor por defecto del código y el de las pruebas). | `reverb` | No |
+| `REVERB_APP_ID` | Identificador de la aplicación Reverb. Se inventa un valor aleatorio; nunca se escribe uno real en el repositorio. | _(vacía)_ | No |
+| `REVERB_APP_KEY` | Llave pública de la aplicación Reverb. El cliente web la recibe como `VITE_REVERB_APP_KEY`. | _(vacía)_ | No |
+| `REVERB_APP_SECRET` | Secreto con el que la API firma lo que publica y autoriza los canales. Nunca llega al cliente web. | _(vacía)_ | **Sí** |
+| `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME` | Dirección con la que la API publica en Reverb y con la que el navegador llega a él (`http` o `https`). Si se omiten, el código usa el puerto 443 y `https`. | `localhost`, `8080`, `http` | No |
+| `REVERB_SERVER_HOST`, `REVERB_SERVER_PORT` | Dónde escucha el servidor que levanta `php artisan reverb:start`. Por defecto `0.0.0.0` y `8080`. | `0.0.0.0`, `8080` | No |
+| `REVERB_ALLOWED_ORIGINS` | Orígenes del cliente web que pueden abrir un socket, separados por comas. Con `*` acepta cualquiera (valor por defecto del código): solo para desarrollo. | `http://localhost:5173` | No |
 | `CACHE_STORE` | Almacén de caché de la aplicación (opcional, comentada en `.env.example`). | `database` | No |
-| `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Correo (opcionales y comentadas en `.env.example`): ninguna función envía correo todavía; con `log` el mensaje se escribe en el registro. | `log`, `127.0.0.1`, `2525` | No |
+| `MAIL_MAILER` | Transporte del correo de los avisos al cliente (confirmación, oferta, cancelación, reprogramación y recordatorios; RF-33 y RF-34). `log` escribe el mensaje en el registro (desarrollo), `array` lo guarda en memoria (pruebas) y `resend` lo envía por Resend (despliegue). Las tareas que envían corren en el worker de la cola. | `log` | No |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Remitente de los avisos. Con Resend, la dirección debe ser de un dominio verificado; `onboarding@resend.dev` es el remitente de prueba de Resend. | `onboarding@resend.dev`, `BarberHub` | No |
+| `RESEND_API_KEY` | Llave de la API de Resend, necesaria solo con `MAIL_MAILER=resend`. Vive únicamente en el `.env` real o en el servidor. | _(vacía)_ | **Sí** |
+| `NOTICES_MAIL_PER_SECOND` | Correos por segundo que pueden enviar los workers (opcional, comentada en `.env.example`). Resend limita las solicitudes por segundo de una cuenta; los que superan el límite esperan en la cola. Por defecto 2. | `2` | No |
+| `WEB_URL` | Dirección del cliente web, a la que apuntan los enlaces de los correos (por ejemplo, restablecer la contraseña, RF-41). Sin barra final. | `http://localhost:5173` | No |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` | Datos de un servidor SMTP, opcionales: no figuran en `.env.example` y no se usan con los transportes `log`, `array` ni `resend`. | `127.0.0.1`, `2525` | No |
 | `MAIL_PASSWORD` | Contraseña del servidor de correo, cuando se elija uno. | _(vacía)_ | **Sí** |
 | `PAYMENTS_DEFAULT_GATEWAY` | Pasarela por defecto para barberías que no eligieron una: `onvo` o `paypal` (PA-02). | `onvo` | No |
+| `RENT_PAYMENT_GATEWAY` | Pasarela con que la plataforma cobra el alquiler mensual (RF-59): `onvo` o `paypal`. Una para toda la plataforma, distinta de la de cada barbería; usa las mismas credenciales de prueba `ONVO_*` y `PAYPAL_*` (PA-09), así que no hay secretos nuevos. | `onvo` | No |
 | `ONVO_SECRET_KEY` | Llave secreta de pruebas de ONVO Pay (RF-20); una llave `onvo_live_…` se rechaza. | `onvo_test_secret_key_…` | **Sí** |
 | `ONVO_WEBHOOK_SECRET` | Secreto de firma del *webhook* de ONVO. Sin él, los avisos se rechazan con 503. | `whsec_…` | **Sí** |
 | `ONVO_BASE_URL`, `ONVO_RETURN_URL`, `ONVO_SINPE_DESTINATION` | URL base de la API de ONVO (por defecto `https://api.onvopay.com/v1`), dirección de retorno tras 3DS y número SINPE Móvil de destino (por defecto `+506 70196686`). | `https://api.onvopay.com/v1` | No |
@@ -117,6 +130,7 @@ Se definen en `.env`, copia de `.env.example`. El `.env` no se versiona y nunca 
 | `GEMINI_MODEL`, `GEMINI_BASE_URL` | Modelo (obligatorio, no se escribe en el código) y URL base del proveedor. | `https://generativelanguage.googleapis.com/v1beta` | No |
 | `AI_CIRCUIT_FAILURES`, `AI_CIRCUIT_WINDOW_SECONDS`, `AI_CIRCUIT_OPEN_SECONDS` | Circuito de corte del proveedor de IA (IA-05, RNF-11): fallos seguidos, ventana y tiempo abierto, en segundos. | `3`, `60`, `60` | No |
 | `AI_CIRCUIT_CACHE_STORE` | Caché que guarda el estado del circuito; no es la de la base de datos a propósito. | `file` | No |
+| `RENT_MONTHLY_AMOUNT` | Alquiler mensual que cada barbería paga a la plataforma, en colones enteros con el IVA de 13 % incluido (RF-57, PL-04). Es un valor de demostración provisional: el monto real está pendiente (PD-09). Cada cuota conserva el monto con que nació; un cambio solo afecta a las nuevas. Por defecto 25000. | `25000` | No |
 | `MONITOR_ENABLED` | Enciende el registro de las peticiones y el panel `/monitoreo` (RNF-15). Apagado por defecto y en las pruebas. | `false` | No |
 | `MONITOR_USER` | Usuario de la autenticación básica del panel. Sin él (o sin el hash) el panel responde 404. | _(vacía)_ | No |
 | `MONITOR_PASSWORD_HASH` | Hash bcrypt de la contraseña del panel (nunca la contraseña). | _(vacía)_ | **Sí** |

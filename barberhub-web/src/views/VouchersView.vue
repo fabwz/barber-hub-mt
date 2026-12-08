@@ -37,7 +37,8 @@ async function start(): Promise<void> {
   await shopStore.load(enlace.value)
   if (shopStore.status === 'not-found') phase.value = 'not-found'
   else if (shopStore.status !== 'ready' || shopStore.shop === null) phase.value = 'error'
-  else phase.value = await vouchers.load(shopStore.shop.id)
+  // The vouchers on sale are closed while the shop is blocked (PL-08); the ones already bought are still the person's.
+  else phase.value = await vouchers.load(shopStore.shop.id, shopStore.blocked ? 'mine' : 'both')
   await nextTick()
   title.value?.focus()
 }
@@ -54,7 +55,10 @@ onMounted(() => void start())
     </header>
 
     <!-- Desktop: the same header of the shop as the other booking screens -->
-    <div v-if="shopStore.shop" class="hidden border-b border-line px-8 md:block">
+    <div
+      v-if="shopStore.shop && !shopStore.blocked"
+      class="hidden border-b border-line px-8 md:block"
+    >
       <ShopHeader
         class="border-b-0!"
         wide
@@ -149,8 +153,14 @@ onMounted(() => void start())
             class="flex min-w-0 flex-col gap-4 md:border-l md:border-line md:pl-8"
           >
             <h2 id="sale-title" class="text-lg font-medium">Bonos a la venta</h2>
+            <div v-if="shopStore.blocked" class="border-y border-line">
+              <EmptyState
+                title="Esta barbería no está disponible en este momento"
+                description="No puede comprar bonos aquí. Los que ya compró siguen visibles."
+              />
+            </div>
             <!-- Vouchers turned off: nothing to buy; the ones already bought stay visible and usable -->
-            <div v-if="!vouchers.enabled.value" class="border-y border-line">
+            <div v-else-if="!vouchers.enabled.value" class="border-y border-line">
               <EmptyState
                 title="Esta barbería no ofrece bonos por ahora"
                 description="No puede comprar bonos aquí. Los que ya compró siguen visibles y puede usarlos."

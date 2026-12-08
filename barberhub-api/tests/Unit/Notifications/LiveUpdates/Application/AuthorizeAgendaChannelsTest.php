@@ -12,8 +12,10 @@ use Src\Notifications\LiveUpdates\Application\Exceptions\ChannelNotFoundExceptio
 use Src\Notifications\LiveUpdates\Application\UseCases\AuthorizeAgendaChannel;
 use Src\Notifications\LiveUpdates\Application\UseCases\AuthorizeCollaboratorChannel;
 use Src\Shared\Domain\Contracts\BarbershopRoles;
+use Src\Shared\Domain\Exceptions\BarbershopBlockedException;
 use Src\Shared\Domain\ValueObjects\BarbershopId;
 use Src\Shared\Domain\ValueObjects\UserId;
+use Tests\Support\Shared\InMemoryBlockedBarbershops;
 use Throwable;
 
 /** The rule of the two channels of the live agenda, without the framework: who is told yes, who not found and who forbidden (RF-36, CO-04, UP-02, UP-06). */
@@ -94,7 +96,7 @@ final class AuthorizeAgendaChannelsTest extends TestCase
     #[DataProvider('agendaCases')]
     public function test_the_agenda_of_the_barbershop_is_for_its_owner(string $user, string $barbershop, ?string $refusal): void
     {
-        $useCase = new AuthorizeAgendaChannel($this->roles());
+        $useCase = new AuthorizeAgendaChannel($this->roles(), new InMemoryBlockedBarbershops);
 
         if ($refusal !== null) {
             $this->expectException($refusal);
@@ -130,7 +132,7 @@ final class AuthorizeAgendaChannelsTest extends TestCase
     #[DataProvider('collaboratorCases')]
     public function test_the_agenda_of_a_collaborator_is_for_that_collaborator(string $user, string $barbershop, string $collaborator, ?string $refusal): void
     {
-        $useCase = new AuthorizeCollaboratorChannel($this->roles(), $this->collaborators());
+        $useCase = new AuthorizeCollaboratorChannel($this->roles(), new InMemoryBlockedBarbershops, $this->collaborators());
 
         if ($refusal !== null) {
             $this->expectException($refusal);
@@ -139,5 +141,36 @@ final class AuthorizeAgendaChannelsTest extends TestCase
         $useCase->execute($user, $barbershop, $collaborator);
 
         $this->addToAssertionCount(1);
+    }
+
+    /** A barbershop blocked for unpaid rent lets nobody listen to its agenda, but a person without a role still finds nothing (RF-59, PL-08, UP-06). */
+    public function test_a_blocked_barbershop_closes_its_agenda_channels(): void
+    {
+        $blocked = new InMemoryBlockedBarbershops;
+        $blocked->block(self::BARBERSHOP);
+        $agenda = new AuthorizeAgendaChannel($this->roles(), $blocked);
+        $own = new AuthorizeCollaboratorChannel($this->roles(), $blocked, $this->collaborators());
+
+        foreach ([self::OWNER, self::DANIELA_USER, self::ANA] as $user) {
+            try {
+                $agenda->execute($user, self::BARBERSHOP);
+                $this->fail('A person with a role listened to the agenda of a blocked barbershop.');
+            } catch (BarbershopBlockedException $exception) {
+                $this->assertSame('barberia-bloqueada', $exception->rule());
+            }
+        }
+
+        $this->expectException(BarbershopBlockedException::class);
+        $own->execute(self::DANIELA_USER, self::BARBERSHOP, self::DANIELA);
+    }
+
+    /** The person without a role gets the 404 even when the barbershop is blocked: the block is not given away (UP-06). */
+    public function test_a_person_without_a_role_learns_nothing_of_the_block(): void
+    {
+        $blocked = new InMemoryBlockedBarbershops;
+        $blocked->block(self::BARBERSHOP);
+
+        $this->expectException(ChannelNotFoundException::class);
+        (new AuthorizeAgendaChannel($this->roles(), $blocked))->execute(self::STRANGER, self::BARBERSHOP);
     }
 }

@@ -6,7 +6,7 @@ import App from '@/App.vue'
 import router from '@/router'
 
 describe('App', () => {
-  it('shows HomeView at the root route', async () => {
+  it('sends the root route to the sign-in page without a session', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     await router.push('/')
@@ -15,6 +15,7 @@ describe('App', () => {
     const wrapper = mount(App, { global: { plugins: [pinia, router] } })
     await flushPromises()
 
-    expect(wrapper.find('h1').text()).toBe('BarberHub')
+    expect(router.currentRoute.value.path).toBe('/ingresar')
+    expect(wrapper.find('h1').exists()).toBe(true)
   })
 })

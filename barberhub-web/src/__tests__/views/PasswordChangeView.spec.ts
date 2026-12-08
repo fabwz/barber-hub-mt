@@ -182,7 +182,7 @@ describe('the mandatory change of a temporary password', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/cuenta/seguridad'))
   })
 
-  it('«Continuar» goes to «/» for a customer, who has no shops as staff', async () => {
+  it('«Continuar» goes to the directory for a customer, who has no shops as staff', async () => {
     const { wrapper, router } = await open('/', {
       other: (request) =>
         pathOf(request) === 'GET /api/v1/mis-barberias'
@@ -194,7 +194,7 @@ describe('the mandatory change of a temporary password', () => {
     await wrapper.get('button.w-full').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/barberias'))
   })
 
   it('«Cerrar sesión» revokes the token, forgets the account and goes to the start', async () => {
@@ -214,7 +214,7 @@ describe('the mandatory change of a temporary password', () => {
     expect(calls.map((call) => call.route)).toContain('DELETE /api/v1/tokens/actual')
     expect(useSessionStore().isAuthenticated).toBe(false)
     expect(useAccountStore().temporaryPassword).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ingresar'))
   })
 
   it('a 403 «contrasena-temporal» from any screen brings the person here', async () => {

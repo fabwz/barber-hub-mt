@@ -6,6 +6,7 @@ namespace Src\Waitlist\Offers\Application\UseCases;
 
 use DateTimeImmutable;
 use Src\Shared\Domain\Contracts\BarbershopContext;
+use Src\Shared\Domain\Contracts\BlockedBarbershops;
 use Src\Shared\Domain\Contracts\DomainEvents;
 use Src\Shared\Domain\Contracts\TransactionRunner;
 use Src\Shared\Domain\ValueObjects\TimeInterval;
@@ -29,7 +30,7 @@ use Src\Waitlist\Offers\Domain\ValueObjects\WaitlistEntryId;
 
 final readonly class OfferReleasedSpace
 {
-    /** Receive the repository of the offers, the ports to the line, the catalog, the availability, the reservations and the queue, the transaction port, the events of the domain and the barbershop of the operation. */
+    /** Receive the repository of the offers, the ports to the line, the catalog, the availability, the reservations and the queue, the transaction port, the events of the domain, the barbershop of the operation and the port that tells whether it is blocked. */
     public function __construct(
         private OfferRepository $offers,
         private WaitingLine $line,
@@ -42,11 +43,13 @@ final readonly class OfferReleasedSpace
         private TransactionRunner $transaction,
         private DomainEvents $events,
         private BarbershopContext $context,
+        private BlockedBarbershops $blocked,
     ) {}
 
     /**
-     * Offer a freed space to the first compatible person of the line (RF-31). Nothing is offered when the waitlist is off (RF-09) or fewer than
-     * 60 minutes remain before the space starts (LE-03); both are decided before anything is locked. In one transaction it then locks the
+     * Offer a freed space to the first compatible person of the line (RF-31). Nothing is offered when the waitlist is off (RF-09), when the barbershop is blocked for unpaid rent (PL-08: a blocked barbershop offers no
+     * space; the freed space stays public and nobody is offered it, and once unblocked the next release offers again) or fewer than
+     * 60 minutes remain before the space starts (LE-03); all are decided before anything is locked. In one transaction it then locks the
      * collaborator, the same lock the reservations take, and reads the line of the day in the order people joined (LE-02). Whoever is compatible
      * is tried in that order (day, collaborator or any, and a hole that fits their service with its cleaning, LE-03). A person is skipped, and the
      * next one tried, when the whole space is not free any more for their service (somebody booked it meanwhile, or it is held by another offer,
@@ -63,7 +66,7 @@ final readonly class OfferReleasedSpace
     {
         $space = new ReleasedSpace(new CollaboratorId($collaboratorId), TimeInterval::between($startsAt, $endsAt));
 
-        if (! $space->isOfferableAt($now) || ! $this->waitlist->isEnabled()) {
+        if (! $space->isOfferableAt($now) || ! $this->waitlist->isEnabled() || $this->blocked->isBlocked($this->context->current())) {
             return null;
         }
 

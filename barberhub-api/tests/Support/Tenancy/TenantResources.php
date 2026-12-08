@@ -131,6 +131,99 @@ final class TenantResources
                 'api/v1/barberias/{barberia}/administracion/cierres',
                 [TenantResource::LIST, TenantResource::DELETE],
             ),
+            // The absences that block the agenda of a collaborator (#101). Each row takes the next day of the first collaborator of the barbershop.
+            new TenantResource(
+                'collaborator_absences',
+                function (string $barbershopId): string {
+                    static $day = 1;
+                    $id = (string) Str::uuid7();
+                    DB::table('collaborator_absences')->insert([
+                        'id' => $id,
+                        'barbershop_id' => $barbershopId,
+                        'collaborator_id' => DB::table('collaborators')->orderBy('id')->value('id'),
+                        'starts_at' => sprintf('2030-02-%02d 00:00:00-06', $day),
+                        'ends_at' => sprintf('2030-02-%02d 00:00:00-06', ++$day),
+                    ]);
+
+                    return $id;
+                },
+                'api/v1/barberias/{barberia}/administracion/ausencias',
+                [TenantResource::LIST, TenantResource::DELETE],
+            ),
+            // The people the owner registers for assisted reservations (#102, CL-06): the search lists only those of the barbershop, and the
+            // owner of one barbershop never sees, in the list or in the database, a client of the other. Registering one is part of the
+            // reservation, served at reservas/asistida, which the reservations resource owns.
+            new TenantResource(
+                'assisted_clients',
+                function (string $barbershopId): string {
+                    $id = (string) Str::uuid7();
+                    DB::table('assisted_clients')->insert(['id' => $id, 'barbershop_id' => $barbershopId, 'name' => 'Rosa Campos', 'phone' => '87440021']);
+
+                    return $id;
+                },
+                'api/v1/barberias/{barberia}/clientes-asistidos',
+                [TenantResource::LIST],
+            ),
+            // The monthly rent installments (#295). The owner reads them in the window of the rent (#307), a route that is not a collection of
+            // rows, and pays them under it, so the isolation test only checks that the database hides them; the routes are the ones it owns.
+            // Each row takes the next day, because a barbershop has one installment per due date.
+            new TenantResource(
+                'rent_installments',
+                function (string $barbershopId): string {
+                    static $day = 1;
+                    $id = (string) Str::uuid7();
+                    DB::table('rent_installments')->insert([
+                        'id' => $id,
+                        'barbershop_id' => $barbershopId,
+                        'amount' => 25000,
+                        'due_on' => sprintf('2030-01-%02d', $day++),
+                    ]);
+
+                    return $id;
+                },
+                'api/v1/barberias/{barberia}/administracion/alquiler',
+                [],
+            ),
+            // The payment of the rent (#307, RF-59) is read at alquiler/pagos/{id}; the owner of Pura Navaja tries it against Fade Lab. The row has no
+            // charge in the provider, so reading it asks nobody. Paying is the POST of the same path, which only the owner reaches and which needs a
+            // gateway, so it is proved in PayRentTest. The installments it settles are served inside the payment, so the audit only proves that the
+            // database hides them.
+            new TenantResource(
+                'rent_payments',
+                function (string $barbershopId): string {
+                    $id = (string) Str::uuid7();
+                    DB::table('rent_payments')->insert([
+                        'id' => $id,
+                        'barbershop_id' => $barbershopId,
+                        'provider' => 'onvo',
+                        'method' => 'card',
+                        'status' => 'rejected',
+                        'amount' => 25000,
+                        'failure_reason' => 'Declined',
+                        'created_by_user_id' => (string) Str::uuid7(),
+                    ]);
+
+                    return $id;
+                },
+                'api/v1/barberias/{barberia}/administracion/alquiler/pagos',
+                [TenantResource::SHOW],
+            ),
+            new TenantResource(
+                'rent_payment_installments',
+                function (string $barbershopId): string {
+                    static $day = 1;
+                    $installment = (string) Str::uuid7();
+                    $payment = (string) Str::uuid7();
+                    $id = (string) Str::uuid7();
+                    DB::table('rent_installments')->insert(['id' => $installment, 'barbershop_id' => $barbershopId, 'amount' => 25000, 'due_on' => sprintf('2031-01-%02d', $day++)]);
+                    DB::table('rent_payments')->insert(['id' => $payment, 'barbershop_id' => $barbershopId, 'provider' => 'onvo', 'method' => 'card', 'status' => 'pending', 'amount' => 25000, 'created_by_user_id' => (string) Str::uuid7()]);
+                    DB::table('rent_payment_installments')->insert(['id' => $id, 'rent_payment_id' => $payment, 'rent_installment_id' => $installment, 'barbershop_id' => $barbershopId]);
+
+                    return $id;
+                },
+                'api/v1/barberias/{barberia}/administracion/alquiler/pagos',
+                [],
+            ),
             // The collaborators the owner administers (#48). A profile belongs to an account, so each row brings its own.
             new TenantResource(
                 'collaborators',
@@ -175,6 +268,19 @@ final class TenantResources
                     [],
                 ),
                 ['collaborator_shifts', 'collaborator_breaks'],
+            ),
+            // The invitations of collaborators the owner administers (#100): listed and cancelled. The services of an invitation are served inside it.
+            new TenantResource(
+                'invitations',
+                fn (string $barbershopId): string => self::createInvitation($barbershopId)[0],
+                'api/v1/barberias/{barberia}/administracion/invitaciones',
+                [TenantResource::LIST, TenantResource::DELETE],
+            ),
+            new TenantResource(
+                'invitation_services',
+                fn (string $barbershopId): string => self::createInvitation($barbershopId)[1],
+                'api/v1/barberias/{barberia}/administracion/invitaciones',
+                [],
             ),
             // The creation of #56 and "my reservations" of #57 are customer routes (in CUSTOMER_ROUTES); the listing of the staff
             // is the LIST operation, which the owner of Pura Navaja tries against Fade Lab; the detail of #58 is SHOW; the
@@ -386,6 +492,34 @@ final class TenantResources
         DB::table('collaborators')->insert(['id' => $collaboratorId, 'barbershop_id' => $barbershopId, 'user_id' => $userId]);
 
         return $collaboratorId;
+    }
+
+    /**
+     * Insert a pending invitation with a service, made by a member of the barbershop that the row needs to reference.
+     *
+     * @return array{string, string} The identifiers of the invitation and of the row of its service.
+     */
+    private static function createInvitation(string $barbershopId): array
+    {
+        $userId = (string) Str::uuid7();
+        $membershipId = (string) Str::uuid7();
+        $serviceId = (string) Str::uuid7();
+        $invitationId = (string) Str::uuid7();
+        $linkId = (string) Str::uuid7();
+        DB::table('users')->insert(['id' => $userId, 'name' => 'Dueño', 'email' => "{$userId}@barberhub.test", 'password' => 'hash']);
+        DB::table('memberships')->insert(['id' => $membershipId, 'user_id' => $userId, 'barbershop_id' => $barbershopId, 'role' => 'owner']);
+        DB::table('services')->insert(['id' => $serviceId, 'barbershop_id' => $barbershopId, 'name' => 'Corte infantil', 'duration_minutes' => 30, 'price' => 5000]);
+        DB::table('invitations')->insert([
+            'id' => $invitationId,
+            'barbershop_id' => $barbershopId,
+            'email' => "{$invitationId}@correo.cr",
+            'token_hash' => hash('sha256', $invitationId),
+            'expires_at' => '2099-01-01 00:00:00-06',
+            'invited_by_membership_id' => $membershipId,
+        ]);
+        DB::table('invitation_services')->insert(['id' => $linkId, 'barbershop_id' => $barbershopId, 'invitation_id' => $invitationId, 'service_id' => $serviceId]);
+
+        return [$invitationId, $linkId];
     }
 
     /**

@@ -25,7 +25,7 @@ final class MyBarbershopResource extends JsonResource
     /**
      * Expose the barbershop and the role the person holds in it.
      *
-     * @return array{id: string, nombre: string, enlace: string, rol: string, colaborador: string|null}
+     * @return array{id: string, nombre: string, enlace: string, rol: string, colaborador: string|null, bloqueada: bool, tiene_actividad: bool|null}
      */
     public function toArray(Request $request): array
     {
@@ -62,6 +62,18 @@ final class MyBarbershopResource extends JsonResource
              * @example 0192f0c4-7a10-7c3e-9d21-5b8e4f6a1c09
              */
             'colaborador' => $this->barbershop->collaboratorId,
+            /**
+             * Si la plataforma bloqueó la barbería por falta de pago del alquiler (RF-58). Una barbería bloqueada sigue en la lista, con su rol, para que la persona la vea y pueda entrar a lo que le corresponde (RF-43, PL-09).
+             *
+             * @example false
+             */
+            'bloqueada' => $this->barbershop->blocked,
+            /**
+             * Solo para quien es cliente de una barbería bloqueada: `true` si tiene reservas, bonos pagados o filas activas en ella, y entonces el cliente web muestra el acceso a «Mis reservas»; `false` si no tiene ninguna. Es `null` cuando no aplica: la barbería no está bloqueada o el rol no es de cliente (PL-09).
+             *
+             * @example null
+             */
+            'tiene_actividad' => $this->barbershop->hasActivity,
         ];
     }
 }

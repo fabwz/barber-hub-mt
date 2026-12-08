@@ -2,11 +2,6 @@
 
 Plataforma web multi-inquilino de reservas y cobro para barberías. Proyecto integrador del curso ISW-621 Programación en Ambiente Web II (UTN, Sede San Carlos).
 
-## Estructura prevista
-
-- `barberhub-api`: API REST en Laravel 13 y PHP 8.4, con PostgreSQL 18.
-- `barberhub-web`: cliente web en Vue con TypeScript.
-
 ## Requisitos, instalación y ejecución
 
 | Herramienta | Versión | Para qué |
@@ -51,6 +46,65 @@ Pruebas y comprobaciones: `composer lint`, `composer analyse` y `php artisan tes
 - **`.claude/`:** instrucciones y configuración del asistente de código.
 
 **Mantenimiento:** si algo cambia, se corrige primero el archivo y después lo que dependa de él. Los identificadores no se reutilizan.
+
+## Módulos del sistema
+
+Dónde está cada parte del código y qué decisiones se tomaron. El detalle de los contextos está en [`docs/context-map.md`](docs/context-map.md); el de las capas, los puertos y los eventos, en [`docs/architecture.md`](docs/architecture.md); las decisiones, en [`docs/adr/`](docs/adr/).
+
+### API: contextos, módulos y capas hexagonales
+
+La API (`barberhub-api/src`) se organiza en ocho contextos (RD-05), y cada módulo tiene tres capas, con las dependencias siempre hacia adentro ([ADR 0001](docs/adr/0001-hexagonal-architecture-with-ddd.md) y [ADR 0002](docs/adr/0002-modules-grouped-by-bounded-context.md)):
+
+```
+src/<Contexto>/<Módulo>/
+├── Domain/          reglas del negocio en PHP puro (entidades, objetos de valor y los puertos que el dominio necesita)
+├── Application/     un caso de uso por clase, con un único método execute; DTO y los puertos propios del caso de uso (`Application/Contracts`)
+└── Infrastructure/  controladores, Form Requests y recursos de la API, modelos Eloquent y repositorios, adaptadores
+```
+
+Eloquent vive solo en `Infrastructure/Persistence` ([ADR 0003](docs/adr/0003-eloquent-only-in-infrastructure.md)); cada módulo tiene su service provider y su `routes.php`. Los contextos se hablan por puertos o por eventos de dominio, nunca importando el dominio del otro. Los módulos `Payments/Income`, `Notifications/LiveUpdates` y `Vouchers/Shared` no tienen alguna de las tres capas porque no la necesitan. La suite `Architecture` verifica estas reglas.
+
+| Contexto | Módulo (`src/…`) | Qué hace | Decisiones | Requisitos |
+| --- | --- | --- | --- | --- |
+| Identity | `Identity/Users` | Cuentas, inicio de sesión, cambio y recuperación de contraseña, datos y preferencias de avisos, y la cuenta del operador de plataforma. | [0014](docs/adr/0014-platform-operator-as-account-flag.md) | RF-40, RF-41, RF-45, RF-47, RF-55 |
+| Identity | `Identity/Memberships` | El rol de cada persona en cada barbería (cliente, colaborador o dueño). | [0010](docs/adr/0010-customer-membership-created-on-first-use.md), [0005](docs/adr/0005-tenancy-through-a-port-and-row-level-security.md) | — |
+| Catalog | `Catalog/Barbershops` | Alta, datos y perfil público de la barbería, enlace público, directorio, imágenes, cobro y la lectura del operador; decide qué permite una barbería bloqueada. | [0011](docs/adr/0011-opt-in-barbershop-directory.md), [0017](docs/adr/0017-barbershop-registered-by-the-platform-operator.md), [0018](docs/adr/0018-operator-reads-barbershops-through-read-only-functions.md), [0019](docs/adr/0019-blocked-barbershop-access-declared-per-route.md) | RF-01, RF-02, RF-46, RF-54, RF-56 |
+| Catalog | `Catalog/Services` | Catálogo de servicios con duración y precio. | — | RF-03, RF-46 |
+| Catalog | `Catalog/OpeningHours` | Horario semanal de la barbería. | — | — |
+| Catalog | `Catalog/Closures` | Cierres de la barbería por fecha. | — | — |
+| Catalog | `Catalog/Collaborators` | Colaboradores, sus servicios habilitados, turnos y pausas. | — | RF-05 |
+| Catalog | `Catalog/Invitations` | Invitación de colaboradores por correo y aceptación de la invitación. | — | RF-06 |
+| Catalog | `Catalog/Absences` | Ausencias y bloqueos de agenda de un colaborador. | — | RF-07 |
+| Catalog | `Catalog/RentInstallments` | Cuotas mensuales del alquiler de la plataforma y el bloqueo automático por cuota vencida. | [0015](docs/adr/0015-monthly-rent-installments.md), [0016](docs/adr/0016-rent-block-state-and-system-author.md) | RF-57, RF-58, RF-59 |
+| Availability | `Availability/Slots` | Calcula los espacios libres a partir de horarios, pausas, cierres, bloqueos y reservas. | — | RF-10 |
+| Reservations | `Reservations/Reservations` | Crear, reprogramar, cancelar y cerrar reservas, con su historial y su vencimiento; incluye la propuesta de reserva con IA. | — | RF-12, RF-15, RF-17, RF-18, RF-37 |
+| Reservations | `Reservations/AssistedClients` | Clientes asistidos del dueño: personas sin cuenta a cuyo nombre se reserva. | — | RF-12 |
+| Payments | `Payments/Payments` | Cobro de reservas y bonos con ONVO Pay y PayPal detrás de un puerto, avisos de las pasarelas, reembolsos y pago del alquiler. | [0020](docs/adr/0020-rent-payment-and-platform-gateway.md) | RF-20, RF-22, RF-27, RF-59 |
+| Payments | `Payments/Income` | Reporte de ingresos del dueño. | — | RF-25 |
+| Vouchers | `Vouchers/VoucherDefinitions` | Definición, edición y retiro de bonos por el dueño. | — | RF-26 |
+| Vouchers | `Vouchers/PurchasedVouchers` | Bonos comprados: activación al confirmarse el pago, saldo y vigencia. | — | RF-27, RF-29 |
+| Vouchers | `Vouchers/Shared` | Objetos de valor que comparten la definición y el bono comprado. | — | — |
+| Waitlist | `Waitlist/Entries` | Anotarse en la lista de espera, listar las filas propias y salir. | — | RF-30 |
+| Waitlist | `Waitlist/Offers` | Ofrece el espacio liberado a la primera persona compatible; el cliente acepta o rechaza; la oferta vence. | — | RF-31, RF-32 |
+| Notifications | `Notifications/Notices` | Avisos por correo (confirmación, oferta, cancelación, reprogramación, invitación y restablecimiento de contraseña) y recordatorios. | — | RF-33, RF-34 |
+| Notifications | `Notifications/LiveUpdates` | Agenda y ofertas en vivo por WebSocket con Reverb. | [0012](docs/adr/0012-live-agenda-with-reverb.md) | RF-35, RF-36 |
+| Compartido | `Shared` | Objetos de valor comunes, reloj, multi-inquilino, errores RFC 9457 y registro técnico. | Transversales: [0004](docs/adr/0004-uuid-v7-identifiers.md), [0005](docs/adr/0005-tenancy-through-a-port-and-row-level-security.md), [0006](docs/adr/0006-postgresql-with-two-databases-and-two-roles.md), [0007](docs/adr/0007-language-convention.md), [0008](docs/adr/0008-user-messages-from-translation-files.md) y [0009](docs/adr/0009-integrity-rules-in-postgresql.md) | — |
+| Compartido | `Shared/Monitoring` | Panel de monitoreo propio en `/monitoreo`, con errores, tiempos, colas y la ruta de salud. | [0013](docs/adr/0013-own-monitoring-panel.md) | RNF-04, RNF-15 |
+
+Los permisos de cada operación están en [`docs/permissions.md`](docs/permissions.md), y las tablas de cada módulo, en [`docs/data-model.md`](docs/data-model.md).
+
+### Cliente web
+
+El cliente (`barberhub-web/src`) separa `api` (cliente HTTP único y tipos generados), `stores` (Pinia), `composables` (lógica con estado), `components`, `views` y `router`. Las pantallas por rol salen de `src/router/index.ts`; la guía visual es [`barberhub-web/DESIGN.md`](barberhub-web/DESIGN.md).
+
+| Rol | Rutas | Vistas principales |
+| --- | --- | --- |
+| Sin sesión | `/ingresar`, `/registro`, `/olvide-mi-contrasena`, `/restablecer-contrasena`, `/aceptar-invitacion`, `/terminos`, `/privacidad` | `LoginView`, `RegisterView`, `ForgotPasswordView`, `ResetPasswordView`, `AcceptInvitationView`, `TermsView`, `PrivacyView` |
+| Cliente | `/barberias`, `/b/:enlace` y sus subrutas (`pago`, `reserva/:reserva/confirmada`, `bonos`, `mis-reservas`, `lista-de-espera`), `/pago/retorno` | `DirectoryView`, `ShopView`, `PaymentView`, `BookingConfirmedView`, `VouchersView`, `VoucherPurchaseView`, `MyBookingsView`, `BookingDetailView`, `WaitlistView`, `PaymentReturnView` |
+| Cualquier persona con sesión | `/negocios`, `/cuenta/*`, `/cambiar-contrasena` | `ShopSelectView`, `AccountView` (datos, seguridad, avisos y apariencia), `PasswordChangeView` |
+| Colaborador y dueño | `/barberias/:barberia/agenda`, `/bloqueada` | `StaffAgendaView`, `StaffBlockedView` |
+| Dueño | `/barberias/:barberia/` `reserva-asistida`, `servicios`, `equipo`, `bonos`, `ingresos`, `configuracion`, `alquiler` | `AssistedBookingView`, `StaffServicesView`, `StaffTeamView`, `StaffVouchersView`, `StaffIncomeView`, `StaffSettingsView`, `StaffRentView` |
+| Operador de plataforma | `/plataforma/barberias`, `/plataforma/barberias/nueva`, `/plataforma/barberias/:inquilino` | `PlatformShopsView`, `PlatformShopFormView`, `PlatformShopDetailView` |
 
 ## Flujo de trabajo
 
@@ -147,6 +201,7 @@ Se copia `.env.example` a `.env` y se completan los valores. El `.env` real no s
 | Variable | Para qué sirve | ¿Secreta? |
 | --- | --- | --- |
 | `PAYMENTS_DEFAULT_GATEWAY` | Pasarela por defecto (`onvo` o `paypal`) para barberías que no eligieron una. | No |
+| `RENT_PAYMENT_GATEWAY` | Pasarela con que la plataforma cobra el alquiler (`onvo` o `paypal`); usa las credenciales de prueba `ONVO_*` y `PAYPAL_*`. | No |
 | `ONVO_SECRET_KEY` | Llave secreta de pruebas de ONVO. | **Sí** |
 | `ONVO_BASE_URL` | URL base de la API. Por defecto `https://api.onvopay.com/v1`. | No |
 | `ONVO_RETURN_URL` | Dirección de retorno tras una autenticación 3DS. | No |
@@ -214,7 +269,7 @@ sequenceDiagram
 Lo que es común a las dos pasarelas:
 
 - **Monto:** lo calcula siempre el servidor con el precio de la reserva. Un campo `monto` enviado por el cliente se ignora.
-- **Estado:** nunca se confía en el navegador, siempre se consulta al proveedor. Esta entrega no usa webhooks.
+- **Estado:** nunca se confía en el navegador, siempre se consulta al proveedor, tanto cuando el cliente pide el estado del pago (`GET /pagos/{pago}`) como cuando la pasarela avisa por webhook (ver «Avisos de las pasarelas»); el aviso solo dispara esa consulta.
 - **Idempotencia:** hay un solo pago activo por reserva, así que pulsar «pagar» dos veces devuelve el mismo pago.
 - **Medios de pago:** cada pasarela declara los que admite. Pedir `sinpe_movil` con PayPal responde 422 sin romper nada.
 - **Tres desenlaces:** aprobado, rechazado y error de comunicación. En el último, el pago queda `failed` o `pending` y la reserva no se pierde.
@@ -260,7 +315,7 @@ El cliente web (`barberhub-web`, issue #83) sigue este mismo flujo en `/b/:enlac
 - **Doble clic:** el botón se bloquea mientras hay una solicitud en curso y, si la reserva ya tiene un pago `pendiente` o `aprobado`, la API devuelve ese pago con 200 en lugar de cobrar otra vez.
 - **Rechazo:** con una tarjeta rechazada el formulario vuelve con el mensaje «Su tarjeta ha sido rechazada. Por favor, pruebe con otra tarjeta o pague con SINPE Móvil.»; con SINPE o PayPal se muestra el motivo y «Elegir otro método».
 - **Editar la reserva:** «Editar reserva» y «Cambiar servicio u hora» cancelan la reserva temporal (`POST /reservas/{reserva}/cancelacion`, RF-16) para liberar el espacio. No se ofrecen si ya hay un pago en proceso.
-- **Pendiente (#84):** la reserva confirmada y las pantallas finales de pago aprobado, rechazado y vencida; hoy son avisos temporales.
+- **Reserva confirmada:** con el pago aprobado, el cliente llega a `/b/:enlace/reserva/:reserva/confirmada` (`BookingConfirmedView`). Los pagos rechazados y las reservas vencidas se muestran en la misma pantalla de pago.
 
 ### Pruebas automatizadas
 
@@ -268,11 +323,11 @@ El cliente web (`barberhub-web`, issue #83) sigue este mismo flujo en `/b/:enlac
 
 ### Alcance
 
-Esta entrega no incluye webhooks (se migra a ellos en el Avance 2), pagos en producción ni dinero real, suscripciones, pagos divididos ni factura electrónica. Tilopay y GreenPay solo se analizan en el informe, sin integrarlos.
+Esta entrega no incluye pagos en producción ni dinero real, suscripciones, pagos divididos ni factura electrónica. Tilopay y GreenPay solo se analizan en el informe, sin integrarlos.
 
 ## Integración continua
 
-El flujo `.github/workflows/ci.yml` se ejecuta en cada pull request y en cada push a `main`. Cancela las ejecuciones obsoletas de la misma rama y corre cuatro trabajos independientes y en paralelo:
+El flujo `.github/workflows/ci.yml` se ejecuta en cada pull request y en cada push a `main`. Cancela las ejecuciones obsoletas de la misma rama y corre ocho trabajos independientes y en paralelo, cuatro de la API y cuatro del cliente web:
 
 | Trabajo | Qué verifica |
 | --- | --- |
@@ -280,6 +335,10 @@ El flujo `.github/workflows/ci.yml` se ejecuta en cada pull request y en cada pu
 | `analyse` | Larastan (`composer analyse`). |
 | `test` | Levanta PostgreSQL 18, crea los roles y las bases con `database/roles.sql` y ejecuta `php artisan test` (suites `Unit`, `Architecture` y `Feature`, incluidas las pruebas de concurrencia). |
 | `secrets` | gitleaks sobre todo el historial; falla si encuentra una credencial. |
+| `web-lint` | `npm ci`, ESLint (`npm run lint`) y Prettier (`npm run format:check`) en `barberhub-web`. |
+| `web-types` | `npm run type-check` (`vue-tsc`); regenera los tipos de la API (`npm run types`) y falla si `src/api/schema.d.ts` quedó desactualizado. |
+| `web-test` | Vitest (`npm run test`). |
+| `web-build` | Compilación de producción (`npm run build`). |
 
 Las contraseñas del trabajo `test` son valores inventados para la base efímera de cada ejecución; no son secretos reales. gitleaks se descarga en una versión fija y se verifica con su suma SHA-256. Si algún día marca un valor ficticio a propósito, se agrega una excepción mínima, por archivo y por valor, en un `.gitleaks.toml`, con un comentario que explique por qué es ficticio; nunca se excluyen carpetas ni reglas enteras.
 
@@ -290,7 +349,7 @@ Que un pull request con la CI en rojo no se pueda integrar es una regla de GitHu
 1. Abre el repositorio en GitHub y ve a **Settings > Rules > Rulesets**.
 2. Abre la regla que protege `main` (o crea una con **New ruleset > New branch ruleset** y como destino la rama `main`), con **Enforcement status** en **Active**.
 3. Activa **Require status checks to pass**.
-4. Con **Add checks**, agrega los cuatro trabajos: `lint`, `analyse`, `test` y `secrets`. Si no aparecen en la lista, primero debe haberse ejecutado el flujo al menos una vez en un pull request.
+4. Con **Add checks**, agrega los ocho trabajos: `lint`, `analyse`, `test`, `secrets`, `web-lint`, `web-types`, `web-test` y `web-build`. Si no aparecen en la lista, primero debe haberse ejecutado el flujo al menos una vez en un pull request.
 5. Opcional: activa **Require branches to be up to date before merging**.
 6. Guarda con **Create** o **Save changes**.
 
@@ -299,7 +358,7 @@ Cómo comprobar que funciona:
 1. Crea una rama de prueba con un error evidente, por ejemplo un archivo PHP con una línea mal indentada, y abre un pull request hacia `main`.
 2. Espera a que el trabajo `lint` termine en rojo.
 3. Comprueba que el botón **Merge pull request** está desactivado y que la sección de verificaciones dice que faltan los checks requeridos.
-4. Corrige el error y haz push: cuando los cuatro trabajos queden en verde, el botón se activa.
+4. Corrige el error y haz push: cuando los ocho trabajos queden en verde, el botón se activa.
 5. Cierra el pull request de prueba y borra la rama.
 
 ## Uso de inteligencia artificial
@@ -327,7 +386,3 @@ La reserva con IA (RF-37) convierte una frase libre en una propuesta de reserva 
 - La salida es estructurada y se valida contra el catálogo y la disponibilidad reales de la barbería; lo que no existe se descarta (IA-02).
 - Al proveedor solo se envían la frase, la fecha, la zona horaria y los nombres de los servicios y colaboradores activos; nunca el correo ni el teléfono del cliente (IA-06).
 - La respuesta del proveedor tiene un límite de 10 s y un circuito de corte; si falla, el resto del sistema sigue funcionando y se ofrece la reserva manual (IA-05).
-
-## Estado
-
-En construcción. La instalación y la declaración de uso de IA se documentan a medida que avanza el proyecto.

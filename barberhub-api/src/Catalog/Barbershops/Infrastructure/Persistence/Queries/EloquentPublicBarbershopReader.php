@@ -42,6 +42,7 @@ final readonly class EloquentPublicBarbershopReader implements PublicBarbershopR
             $barbershop->waitlist_enabled,
             MediaUrls::of($barbershop->logo_path),
             MediaUrls::of($barbershop->banner_path),
+            $barbershop->getAttribute('blocked_at') !== null,
         );
     }
 }

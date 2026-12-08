@@ -22,8 +22,8 @@ final readonly class EloquentBarbershopSummaryReader implements BarbershopSummar
             ->whereIn('id', $ids)
             ->orderBy('name')
             ->orderBy('id')
-            ->get(['id', 'name', 'public_link'])
-            ->map(fn (BarbershopModel $barbershop): BarbershopSummary => new BarbershopSummary($barbershop->id, $barbershop->name, $barbershop->public_link))
+            ->get(['id', 'name', 'public_link', 'blocked_at'])
+            ->map(fn (BarbershopModel $barbershop): BarbershopSummary => new BarbershopSummary($barbershop->id, $barbershop->name, $barbershop->public_link, $barbershop->getAttribute('blocked_at') !== null))
             ->all();
 
         return array_values($barbershops);

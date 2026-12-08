@@ -36,15 +36,24 @@ export const useTeamStore = defineStore('team', () => {
   const status = ref<TeamStatus>('idle')
   /** The shop `items` belong to, so a list of one shop is never shown for another. */
   const shopId = ref<string | null>(null)
+  /**
+   * A refresh in the background failed: `items` stay as they were and `status` stays `ready`. Nothing reads it yet;
+   * it is the way to show the failure without replacing the list.
+   */
+  const refreshFailed = ref(false)
 
   // A newer load or a reset drops the answer of an older one.
   let generation = 0
 
   async function load(barberia: string): Promise<void> {
     const current = ++generation
+    // Data of this same shop already on screen stay while they refresh; otherwise the skeleton shows (like `quiet`
+    // in useStaffAgenda). `status` is only `ready` for the shop in `shopId`, and `clear()` resets both.
+    const quiet = shopId.value === barberia && status.value === 'ready'
     if (shopId.value !== barberia) items.value = []
     shopId.value = barberia
-    status.value = 'loading'
+    refreshFailed.value = false
+    if (!quiet) status.value = 'loading'
     try {
       const { data } = await api.GET(COLLABORATORS, { params: { path: { barberia } } })
       if (current !== generation) return
@@ -52,7 +61,8 @@ export const useTeamStore = defineStore('team', () => {
       status.value = 'ready'
     } catch {
       if (current !== generation) return
-      status.value = 'error'
+      if (quiet) refreshFailed.value = true
+      else status.value = 'error'
     }
   }
 
@@ -137,12 +147,14 @@ export const useTeamStore = defineStore('team', () => {
     items.value = []
     shopId.value = null
     status.value = 'idle'
+    refreshFailed.value = false
   }
 
   return {
     items,
     status,
     shopId,
+    refreshFailed,
     load,
     createAccount,
     createOwnProfile,

@@ -17,11 +17,22 @@ use Dedoc\Scramble\Support\Generator\Types\IntegerType;
 use Dedoc\Scramble\Support\Generator\Types\ObjectType;
 use Dedoc\Scramble\Support\Generator\Types\StringType;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Routing\Router;
 use Src\Shared\Infrastructure\Http\Problem\ProblemDetailsRenderer;
 use Src\Shared\Infrastructure\Http\Problem\ProblemType;
+use Src\Shared\Infrastructure\Tenancy\ScopeRequestToBarbershop;
 
 final readonly class ProblemResponsesTransformer implements DocumentTransformer
 {
+    /** The route that opens a barbershop by its public link has no `{barberia}`, so it has no middleware to tell it, but it answers the block too (RF-59). */
+    private const string LINK_OPERATION = 'catalog.barbershops.show-by-link';
+
+    /** The name of the response of the block of the public link, which also carries the name and the city of the barbershop. */
+    private const string LINK_RESPONSE = 'BarbershopBlockedByLink';
+
+    /** Operations whose own rule answers a 409 `conflicto` the code cannot show: the owner of the new barbershop is a platform operator (PL-01, ADR 0017). */
+    private const array CONFLICT_OPERATIONS = ['catalog.barbershops.store'];
+
     /** Document the problem responses every operation can answer. */
     public function handle(OpenApi $document, OpenApiContext $context): void
     {
@@ -30,6 +41,14 @@ final readonly class ProblemResponsesTransformer implements DocumentTransformer
         $unauthenticated = $this->register($document, ProblemType::Unauthenticated, $this->problemSchema());
         $notFound = $this->register($document, ProblemType::NotFound, $this->problemSchema());
         $forbidden = $this->register($document, ProblemType::Forbidden, $this->problemSchema());
+
+        $blocked = $this->register($document, ProblemType::BarbershopBlocked, $this->problemSchema());
+        // The public link is the only route whose block names the barbershop: it brings its name and city, the data the link always showed (RF-59, PL-08).
+        $blockedByLink = $this->register($document, ProblemType::BarbershopBlocked, $this->problemSchema()
+            ->addProperty('nombre', new StringType)
+            ->addProperty('ciudad', new StringType)
+            ->setRequired(['type', 'title', 'status', 'detail', 'instance', 'nombre', 'ciudad']), self::LINK_RESPONSE);
+        $conflict = $this->register($document, ProblemType::Conflict, $this->problemSchema());
 
         $invalidData = $this->register($document, ProblemType::InvalidData, $this->problemSchema()->addProperty(
             'errores',
@@ -53,6 +72,14 @@ final readonly class ProblemResponsesTransformer implements DocumentTransformer
                     $operation->addResponse($invalidData);
                 }
 
+                if ($this->answersBarbershopBlocked($operation)) {
+                    $operation->addResponse($operation->operationId === self::LINK_OPERATION ? $blockedByLink : $blocked);
+                }
+
+                if (in_array($operation->operationId, self::CONFLICT_OPERATIONS, true)) {
+                    $operation->addResponse($conflict);
+                }
+
                 if ($this->markPathParametersAsUuid($operation)) {
                     $operation->addResponse($notFound);
                 }
@@ -60,15 +87,40 @@ final readonly class ProblemResponsesTransformer implements DocumentTransformer
         }
     }
 
+    /**
+     * Tell whether the operation can answer `barberia-bloqueada`: the route has the middleware of the barbershop and does not declare `always`, or it is
+     * the public link. The route is found by the name the operation takes as its identifier.
+     */
+    private function answersBarbershopBlocked(Operation $operation): bool
+    {
+        if ($operation->operationId === self::LINK_OPERATION) {
+            return true;
+        }
+
+        $route = $operation->operationId === null ? null : app(Router::class)->getRoutes()->getByName($operation->operationId);
+
+        if ($route === null) {
+            return false;
+        }
+
+        foreach (app(Router::class)->gatherRouteMiddleware($route) as $middleware) {
+            if (is_string($middleware) && str_starts_with($middleware, ScopeRequestToBarbershop::class)) {
+                return ! str_ends_with($middleware, ',always');
+            }
+        }
+
+        return false;
+    }
+
     /** Add a reusable problem response to the document components. */
-    private function register(OpenApi $document, ProblemType $type, ObjectType $schema): Reference
+    private function register(OpenApi $document, ProblemType $type, ObjectType $schema, ?string $name = null): Reference
     {
         $response = Response::make($type->status())
             ->setDescription(__("problems.{$type->value}.title"))
             ->setContent(ProblemDetailsRenderer::CONTENT_TYPE, Schema::fromType($schema));
 
         return $document->components->add(
-            new Reference('responses', $type->name, $document->components),
+            new Reference('responses', $name ?? $type->name, $document->components),
             $response,
         );
     }

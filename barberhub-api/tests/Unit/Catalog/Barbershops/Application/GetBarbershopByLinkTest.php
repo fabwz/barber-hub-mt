@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Src\Catalog\Barbershops\Application\DTOs\PublicBarbershop;
 use Src\Catalog\Barbershops\Application\UseCases\GetBarbershopByLink;
 use Src\Catalog\Barbershops\Domain\Exceptions\BarbershopNotFoundException;
+use Src\Shared\Domain\Exceptions\BarbershopBlockedException;
 use Tests\Support\Catalog\InMemoryPublicBarbershopReader;
 
 final class GetBarbershopByLinkTest extends TestCase
@@ -34,6 +35,32 @@ final class GetBarbershopByLinkTest extends TestCase
         $this->assertSame('Barbería Pura Navaja', $barbershop->name);
         $this->assertSame('San Carlos', $barbershop->city);
         $this->assertSame('2460-0000', $barbershop->phone);
+    }
+
+    /** A blocked barbershop shows nothing through its link: the customer is told it is not available (RF-59, PL-08). */
+    public function test_a_blocked_barbershop_answers_barbershop_blocked(): void
+    {
+        $this->reader->add('bloqueada', new PublicBarbershop('0192f0c4-0000-7000-8000-000000000002', 'Barbería Bloqueada', 'San Carlos', '2460-0001', blocked: true));
+
+        try {
+            $this->getBarbershopByLink->execute('bloqueada');
+            $this->fail('A blocked barbershop opened through its link.');
+        } catch (BarbershopBlockedException $exception) {
+            $this->assertSame('barberia-bloqueada', $exception->rule());
+        }
+    }
+
+    /** The block of the link names the barbershop by its name and city, the public data the link always showed, and by nothing else (RF-59, PL-08). */
+    public function test_the_block_of_a_link_carries_only_the_name_and_the_city(): void
+    {
+        $this->reader->add('bloqueada', new PublicBarbershop('0192f0c4-0000-7000-8000-000000000002', 'Barbería Bloqueada', 'Ciudad Quesada', '2460-0001', 'Avenida 1', 'hola@bloqueada.test', ['instagram' => 'https://instagram.com/bloqueada'], true, '/logo.png', '/banner.png', true));
+
+        try {
+            $this->getBarbershopByLink->execute('bloqueada');
+            $this->fail('A blocked barbershop opened through its link.');
+        } catch (BarbershopBlockedException $exception) {
+            $this->assertSame(['nombre' => 'Barbería Bloqueada', 'ciudad' => 'Ciudad Quesada'], $exception->problemMembers());
+        }
     }
 
     /** A well-formed link that opens nothing is a missing barbershop. */

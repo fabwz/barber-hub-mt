@@ -275,6 +275,16 @@ Solo el texto, sin punto ni relleno, en 14 px y peso 500 (`fg-muted` en «Expira
 | Activo | Activo | `fg` |
 | Inactivo | Inactivo | `fg-muted` |
 
+| Estado de la barbería (operador) | Texto | Texto en |
+|---|---|---|
+| Activa | Activa | `fg` |
+| Bloqueada | Bloqueada | `fg` |
+
+| Estado de la cuota de alquiler (operador) | Texto | Texto en |
+|---|---|---|
+| Pendiente | Pendiente | `fg` |
+| Pagada | Pagada | `fg` |
+
 La interfaz usa estos textos y no «Pagado», que no es un estado del sistema. El diseño de los bonos dibuja un punto (relleno hueso o hueco) junto a «Activo» y «Vencido»: se omite, porque esta etiqueta es una sola y no lleva punto; la palabra ya dice el estado.
 
 **Dónde no se muestra:** en la pantalla de pago no se muestra «Pago aprobado», porque el aviso «Su pago de ₡X fue aprobado.» ya lo dice. Tampoco «Pendiente de pago» en el resumen de una reserva temporal: lo dice la cuenta regresiva. «Pago pendiente», «Pago rechazado» y «Pago fallido» sí se muestran.
@@ -461,7 +471,18 @@ Rutas `/barberias/:barberia/agenda` (el día y los filtros viajan en la direcci�
 - **Agenda en vivo (#113, lámina 27):** a la izquierda de los botones del día, un indicador `role="status"` de 44 px de alto: punto de 8 px y texto de 14 px en `fg-muted`. «En vivo» (punto `accent` lleno), «Reconectando…» (punto `warning`) y «Sincronizando…» (anillo de 1 px `fg-muted`); el estado siempre lo dice el texto, nunca solo el punto. Mientras se espera la primera conexión no se muestra nada. Con «Reconectando…» aparece debajo un aviso en `warning-surface` y `warning`: «Sin conexión en vivo. La agenda puede estar desactualizada.». Al volver la conexión se muestra «Sincronizando…» mientras se vuelve a pedir el día y luego «En vivo». Si el servidor rechaza la suscripción (403 o 404) no hay indicador y el aviso dice «No se pudo activar la agenda en vivo. La agenda puede estar desactualizada: recargue la página para intentarlo de nuevo.»; la agenda sigue funcionando. Un colaborador sin perfil, o un entorno sin las variables `VITE_REVERB_*`, muestra la agenda sin indicador y sin aviso.
   - **Qué hace el evento:** solo avisa. Si toca el día visible (por `inicio` o `inicio_anterior`) se vuelve a pedir el día completo a la API, agrupando los eventos que llegan en 300 ms; el panel de detalle se refresca si tiene abierta esa reserva. Nunca se pinta un dato del evento. Un evento anterior al último que una lectura ya cubrió (`ocurrio_en`) se descarta. Como Reverb no repite lo perdido, también se vuelve a pedir el día al suscribirse, al reconectar y al volver a la pestaña visible. Al salir de la agenda o cerrar la sesión se deja el canal y se cierra la conexión.
   - **Textos:** neutros y sin género, en «usted». No hay ícono en el indicador: el punto es decorativo (`aria-hidden`).
-- **Pendiente:** los botones «Bloqueos» y «Reserva asistida» no se muestran hasta que existan sus APIs (#101 y #102). **La vista del colaborador usa el diseño de la lámina 27 sin el filtro de colaborador y está pendiente de revisión visual** (la lámina «Mi agenda» aún no se diseña).
+- **«Reserva asistida» (#102):** solo el dueño ve el botón principal «Reserva asistida» (ícono «+» de 16 px) a la derecha del título de la agenda; lleva a `/barberias/:barberia/reserva-asistida` (ver «Reserva asistida del dueño»). En la lista y en el panel, una reserva asistida dice «Asistida» y, solo para el dueño, trae el teléfono del cliente; el colaborador ve el nombre y nunca el teléfono (CO-04).
+- **Pendiente:** el botón «Bloqueos» no se muestra en la agenda (los bloqueos viven en «Equipo», #101). **La vista del colaborador usa el diseño de la lámina 27 sin el filtro de colaborador y está pendiente de revisión visual** (la lámina «Mi agenda» aún no se diseña).
+
+## Reserva asistida del dueño (#102, lámina 29)
+
+Ruta `/barberias/:barberia/reserva-asistida`, solo el dueño (`requiresOwner`; la API sigue respondiendo 403). Diseño de origen: lámina 29 de la v7 (29a a 29f), con los componentes que ya existen: la barra del personal (con «Agenda» activa), «Volver a la agenda», `OptionGroup`/`OptionCard` en fila, `DatePicker`, `TimeSlots`, `TextField`, `ErrorState`, `EmptyState`, `SkeletonBlock` y `NoticeBanner`. Una sola columna de 768 px (`max-w-3xl`).
+
+- **Cliente:** «Buscar cliente» (`type="search"`, «Nombre o teléfono», 48 px) con la nota «Solo se buscan clientes asistidos de esta barbería.»; consulta 250 ms después de la última tecla y no pide nada con el campo vacío. Cada resultado es un botón de fila (nombre, y debajo teléfono · correo o «Sin correo»); sin resultados: «No encontramos a nadie con ese dato. Puede crear un cliente nuevo.»; la búsqueda cargando muestra el esqueleto y, si falla, el aviso de error con «Reintentar». El cliente elegido se resume en una tarjeta con «Cambiar cliente». «Crear cliente nuevo» abre «Nombre completo», «Teléfono» y «Correo (opcional)» con la nota «Sin correo, el cliente no recibirá recordatorios ni avisos.» y «Buscar un cliente existente» para volver.
+- **Servicio, barbero y espacio:** los servicios activos como filas de selección (nombre, duración, precio con «IVA incluido»); el barbero, un selector con los colaboradores activos que ofrecen ese servicio; la fecha, 14 días en el selector de fecha, y las horas de la misma consulta de disponibilidad del cliente (RF-10), solo del barbero elegido. Cada bloque tiene sus estados: cargando (esqueleto), error con «Reintentar» y vacío («No hay servicios activos.», «Ningún colaborador activo ofrece este servicio.», «No quedan horas el {día} con {barbero}.»).
+- **Resumen y envío:** «{servicio}», «{día}, {hora} con {barbero}» y «₡ IVA incluido · sin cobro en línea»; «Registrar reserva» (principal, 48 px, con «…» mientras envía). No hay cobro: la reserva queda confirmada.
+- **Errores:** los de campo van bajo su campo, con `aria-invalid` y el foco al primero («Escriba un teléfono para poder contactar al cliente.», «Escriba el nombre del cliente.», «Escriba un correo válido, por ejemplo nombre@correo.cr.», «Elija un servicio.», «Elija un barbero.», «Elija una hora.»). Si el espacio ya no está libre (`espacio-no-disponible`) aparece un aviso `role="alert"` «Ese espacio ya no está libre» con los espacios que la API ofrece como botones («jue 5 nov, 15:00»); elegir uno cambia el día y la hora. Cualquier otro fallo es un aviso `role="alert"` con texto propio y lo escrito se conserva.
+- **Resultado:** el bloque `role="status"` «Reserva registrada» con cliente y teléfono, servicio, fecha y hora, total y «Confirmada, sin cobro en línea.»; «Ver en la agenda» (principal) lleva al panel de esa reserva y «Registrar otra» deja el formulario vacío.
 
 ## Servicios del dueño (#76, entrega 1)
 
@@ -505,7 +526,7 @@ Campo de texto de 96 px, Source Code Pro, centrado, con `HH:MM` de ejemplo, 24 h
 ### Divergencias de la lámina 32
 - **Sin «Guardar horario»:** la API aplica cada franja por separado (agregar o quitar, sin editar ni guardado en bloque), así que cada acción se aplica al instante y muestra su resultado.
 - **Sin interruptor «Abierto» por día:** un día cerrado se abre con «Abrir este día» y un día abierto se cierra al quitar su última franja. No hay un interruptor que cierre el día entero, porque eso sería quitar todas sus franjas de una vez.
-- **«Invitaciones» no aparece** en Equipo (#100) y el subtítulo de la sección no las nombra.
+- **«Invitaciones»** aparece en Equipo desde el #100 (ver «Invitaciones de colaboradores (#100)»), con el subtítulo «Colaboradores, invitaciones y el horario de la barbería.».
 - **Motivo del cierre:** el texto «Solo lo ve usted y su equipo» se cambia por «Una nota breve para recordar el motivo. Los clientes no la ven.»: la ruta de los cierres es solo del dueño.
 - **Franja solapada:** el mensaje nombra la franja con la que se cruza («Esta franja se solapa con la de 09:00 a 12:30. Corrija las horas.») en lugar de numerarlas.
 - **Láminas 32h a 32j** (reservas confirmadas que quedan fuera del horario o dentro de un cierre, HO-04): no se muestran. Dependen de una API que no existe y se difieren al #101; en `TeamScheduleView` queda un comentario donde irá el aviso.
@@ -528,12 +549,29 @@ Rutas hijas de Equipo: `/barberias/:barberia/equipo/colaboradores` (`staff-team-
 
 ### Divergencias de la lámina 33
 - **Sin teléfono** (33g, 33o): la API no lo guarda.
-- **Sin invitaciones** (33t a 33z, #100): ni la pestaña, ni «Invitar por correo», ni «API pendiente». El error de correo repetido (33l) no manda a «enviar una invitación»: dice solo que el correo ya está registrado.
+- **Invitaciones** (33t a 33z y 33ab, #100): ya se construyen, sin la etiqueta «API pendiente» (ver «Invitaciones de colaboradores (#100)»). El error de correo repetido (33l) sigue sin mandar a «enviar una invitación»: dice solo que el correo ya está registrado.
 - **«Editar»** cambia servicios y horario; no nombre ni correo.
 - **Textos sin género** en el diálogo de desactivar («No, conservar») y en los avisos.
 - **El dueño se identifica con `es_dueno`**, no por el correo de la sesión.
 - **Contraseña visible antes del final** solo si la creación quedó a medias (la cuenta ya existe y un paso posterior falló): se muestra en el aviso para que no se pierda.
 - **Servicios «N de M»:** M es el total de servicios de la barbería, activos e inactivos.
+
+## Invitaciones de colaboradores (#100)
+Diseño de origen: láminas 33t a 33z y 33ab de la v7 (pantalla del dueño). La vista pública de aceptar la invitación **no tiene lámina: pendiente de lámina**.
+
+### «Invitaciones» en Equipo
+- Ruta hija de Equipo, `/barberias/:barberia/equipo/invitaciones` (`staff-team-invitations`), solo para el dueño. Es un enlace de sección más (`SectionNav`, con `aria-current`) entre «Colaboradores» y «Horario de la barbería».
+- **Invitar por correo:** «Correo de la persona» (`TextField`, con «Recibirá un enlace para crear su propia contraseña.»), «Servicios que ofrecerá» (casillas con duración y precio, como el formulario de colaboradores) y «Enviar invitación». «El enlace es válido por 7 días y de un solo uso.» va bajo el título. Un correo que no parece uno (sin `@` ni dominio) se rechaza antes de enviar: «Escriba un correo válido, como nombre@correo.cr.», con el campo marcado (`aria-invalid`).
+- **Éxito:** «Invitación enviada a lucia@correo.cr. Vence en 7 días.» en un aviso `role="status"`; el formulario se limpia. Invitar de nuevo al mismo correo reemplaza la pendiente: la lista no repite el correo.
+- **Invitaciones pendientes** («Aún no aceptadas.»): por fila el correo, «Enviada jue 5 nov 2026, 09:14» y «Vence en 7 días · jue 12 nov 2026, 09:14», con «Cancelar invitación» (secundario, con `aria-label` que nombra el correo). Cancelar pide confirmación («¿Cancelar la invitación a lucia@correo.cr?», «El enlace dejará de funcionar. Podrá enviar otra invitación cuando quiera.»; «No, mantenerla» principal y «Sí, cancelar invitación» secundario) y avisa «Invitación cancelada. El enlace dejó de funcionar.». Si la API responde 404 (ya se aceptó, venció o se canceló), la lista se lee de nuevo.
+- **Estados:** cargando (esqueleto «Cargando las invitaciones»), error («No pudimos cargar las invitaciones» con «Reintentar»), vacío («No hay invitaciones pendientes.», lámina 33ab) y, para los servicios, su propio esqueleto, error (la invitación se puede enviar sin servicios) y vacío.
+- **El token nunca llega a la pantalla:** solo viaja en el correo.
+
+### «Aceptar invitación» (pública, pendiente de lámina)
+- Ruta `/aceptar-invitacion?token=…` (`accept-invitation`), pública: la persona todavía no tiene cuenta y puede abrir el enlace en cualquier navegador. Usa la estructura, los campos y los avisos de «Crear nueva contraseña» (encabezado con la marca, columna de 390 a 440 px, `PasswordField`, `PasswordChecklist`, `NoticeBanner`). Como esa pantalla, lee el token de la dirección, lo guarda solo en memoria y lo quita de la dirección al instante.
+- **Cargando:** esqueleto mientras la API dice a qué invita el enlace (sin gastarlo). **Error:** «No pudimos cargar la invitación» con «Reintentar». **Vacío:** «Enlace no válido», para un enlace sin token o que la API no acepta (desconocido, vencido, usado o cancelado, sin decir cuál): «Cada enlace vale 7 días y se puede usar una sola vez.» y la salida «Ir a iniciar sesión».
+- **Correo sin cuenta:** «{Barbería} le invita a su equipo», «Nombre completo», «Contraseña» (con la lista de requisitos de SE-07) y «Confirmar contraseña»; botón «Crear cuenta y unirme». Errores por campo, con el foco en el primero. **Correo con cuenta:** sin campos, «su contraseña no cambia» y «Aceptar invitación». Un 409 (ya tiene un rol en esa barbería) se muestra como aviso de error y el formulario se mantiene.
+- **Listo:** «Ya forma parte del equipo de {barbería}.» con «Ir a iniciar sesión» (o «Ir a mis negocios» si ya hay sesión).
 
 ## Configuración del dueño (#77)
 Diseño de origen: láminas 34 y 35 de la v7. Ruta `/barberias/:barberia/configuracion`, solo para el dueño, con dos secciones como rutas hijas y enlaces con `aria-current` (`SectionNav`, como Equipo): «Datos públicos» (la ruta base) y «Cobro y políticas» (`/cobro`). El enlace «Configuración» de la barra del personal queda activo en las dos. Cada sección carga con esqueleto, muestra su error con «Reintentar» y guarda con un solo botón.
@@ -701,6 +739,24 @@ El campo de la contraseña nueva apunta a la lista con `aria-describedby`. La fr
 Ruta `/cambiar-contrasena`. La cuenta de un colaborador nuevo nace con una contraseña temporal (UP-04): el router la lee con `GET /cuenta` (`contrasena_temporal`) en la primera navegación de la sesión, y también cuando cualquier petición recibe 403 `contrasena-temporal`. **Mientras sea temporal, ninguna otra ruta se abre**. La columna de formulario de las pantallas de acceso (390 / 440 px), sin navbar: el logotipo a la izquierda y, a la derecha, solo «Cerrar sesión» (botón secundario).
 - Título «Cambie su contraseña temporal» y una frase que explica por qué. Campos: «Contraseña temporal», «Contraseña nueva» (con la lista) y «Confirmar contraseña nueva». Misma lista, mismos estados y mismos mensajes que Seguridad; el 422 de la temporal dice «La contraseña actual es incorrecta.».
 - **Éxito:** el formulario se reemplaza por «Su contraseña se actualizó. Ya puede usar BarberHub.» (`role="status"`) y el botón «Continuar», que lleva a donde iría la persona al ingresar: la página que pedía, el selector de barbería si es del personal, o la portada.
+
+## Recuperar la contraseña (#104)
+
+**Pendiente de lámina.** La v7 no trae «Olvidé mi contraseña» ni «Crear nueva contraseña» (solo el formulario de «Seguridad» y el cambio de la contraseña temporal). Las dos pantallas se compusieron con las piezas existentes y lo más sobrio posible, y quedan marcadas para revisarse cuando exista la lámina.
+
+Las dos usan la **columna de formulario** de las páginas de acceso (390 px en celular, 440 px en escritorio, logotipo y «Preferencias» en el encabezado, un solo `h1` de 24 px) y son públicas, con o sin sesión: el enlace del correo puede abrirse en cualquier navegador.
+
+- **Enlace desde el inicio de sesión:** «¿Olvidó su contraseña?» (14 px, peso 500, sin subrayado, 44 px de alto), alineado a la derecha bajo el campo «Contraseña» y antes del botón «Ingresar».
+- **«Olvidé mi contraseña»** (`/olvide-mi-contrasena`, `ForgotPasswordView`): título «Olvidé mi contraseña», la línea «Escriba el correo de su cuenta. Le enviaremos un enlace para crear una contraseña nueva.», el campo «Correo electrónico» y el botón principal «Enviar enlace» (de 48 px; «Enviando…» con `aria-busy` y los controles deshabilitados). Debajo, «Volver a iniciar sesión» (flecha de 16 px, 44 px de alto).
+  - **Éxito:** el formulario se reemplaza por un aviso `role="status"` **idéntico para cualquier correo** (la API responde 202 igual): «Revise su correo.» y «Si hay una cuenta con ese correo, le enviamos un enlace para crear una contraseña nueva. El enlace vale 60 minutos y se puede usar una sola vez. Si no lo ve, revise la carpeta de correo no deseado.», con el botón secundario «Usar otro correo». Nunca dice si la cuenta existe.
+  - **Errores:** correo vacío o inválido (422 en `errores.correo`) en el campo, con lo escrito intacto; 429 con una cuenta regresiva `role="timer"` (de `Retry-After`; una hora si falta) y el botón deshabilitado hasta que termine («Demasiadas solicitudes. Intente de nuevo en 59:58»; la regla son 5 solicitudes por hora); fallo de red con «Reintentar»; cualquier otro error, su `detail` en un aviso de error.
+  - **Estados:** no hay datos que cargar, así que no lleva esqueleto: el estado de carga es el envío. El estado «vacío» es el reposo del formulario.
+- **«Crear nueva contraseña»** (`/restablecer-contrasena?token=…`, `ResetPasswordView`): título «Crear nueva contraseña» y «Elija una contraseña nueva para su cuenta.». Campos «Contraseña nueva» (con `PasswordChecklist`, la lista de SE-07 que marca qué falta, igual que «Seguridad» y el registro) y «Confirmar contraseña nueva» (solo en el cliente: «Las contraseñas no coinciden.»), cada uno con el botón de ojo de `PasswordField`, y el botón «Crear contraseña nueva» («Guardando…»).
+  - **El token** llega en la dirección del correo. La vista lo lee, lo guarda en memoria y lo **quita de la dirección** de inmediato (`router.replace`), para que no quede en el historial, en un marcador ni en el `Referer`. Nunca se escribe en `localStorage`.
+  - **Éxito:** «Contraseña actualizada», un aviso `role="status"` («Su contraseña se actualizó.» y «Por seguridad cerramos sus sesiones abiertas. Ingrese con su contraseña nueva.») y el botón «Ir a iniciar sesión». Si el navegador tenía una sesión, se cierra en local (la API ya revocó todos los tokens).
+  - **Enlace no válido (estado vacío):** si la dirección no trae token, o la API responde 422 en `errores.token` (desconocido, vencido a los 60 minutos o ya usado, sin decir cuál), el formulario se reemplaza por «Enlace no válido», un aviso de error («Este enlace no sirve o ya venció.» y «Cada enlace vale 60 minutos y se puede usar una sola vez. Solicite uno nuevo para continuar.») y el botón «Solicitar un enlace nuevo».
+  - **Otros errores:** una contraseña que la API rechaza (422 en `errores.contrasena_nueva`) sale en su campo con el foco en él y lo escrito intacto; fallo de red con «Reintentar» y lo escrito intacto.
+- **Accesibilidad:** una sola etiqueta visible por campo, `autocomplete="email"` y `autocomplete="new-password"`, el estado de la lista de requisitos con ícono y palabra (no solo color), `aria-live` para los avisos, objetivos de 44 px y las dos rutas registradas en el registro de axe del #109.
 
 ## Lista de espera, ofertas y aviso emergente (#112)
 
@@ -909,8 +965,74 @@ El tema claro redefine las mismas variables `--color-*` bajo `:root[data-theme='
 
 Ejemplos de uso: `bg-canvas text-fg`, `border border-line-strong rounded-pill bg-elevated hover:bg-btn-hover active:bg-btn-active`, `tabular-nums`.
 
+## Operador de plataforma (#303, láminas 46 a 49)
+
+Rutas `/plataforma/barberias` (`platform-shops`), `/plataforma/barberias/nueva` (`platform-shop-new`) y `/plataforma/barberias/:inquilino` (`platform-shop`, con el UUID de la barbería); `/plataforma` lleva a la lista. Requisitos RF-01, RF-55 y RF-56. Diseño de origen: láminas 46 a 49 de la v7. Son pantallas del cliente web solamente: la API decide los permisos.
+
+### Marco del operador (lámina 46, `PlatformNavbar` y `PlatformView`)
+- **Barra:** la misma de 64 px de la barra del personal, con la marca (enlace a «Barberías»), la etiqueta «Operador» (píldora con borde `line-strong`, 12 px, peso 500) junto al logo y dos enlaces, «Barberías» y «Mi cuenta». **No lleva selector de barbería ni nombre de barbería**: el operador no tiene ninguna. A la derecha, el mismo `AccountMenu`: en escritorio con «Mi cuenta» antes de «Cerrar sesión»; en celular los enlaces van primero y la fila «Mi cuenta» no se repite (`account-link-desktop-only`).
+- **Entrada:** `GET /cuenta` trae `operador_de_plataforma`. Tras iniciar sesión (o tras el cambio obligatorio de la contraseña) el operador va a «Barberías», sin pasar por `/negocios`. Con contraseña temporal solo puede cambiarla.
+- **Guardas de ruta:** el operador que abre cualquier ruta que no sea suya (`meta.platform`), «Mi cuenta», el cambio de contraseña o una página pública sin sesión (términos, privacidad, preferencias, recuperar la contraseña, aceptar invitación) va a «Barberías» (la API le responde 404 en toda ruta de una barbería). Quien no es operador **puede abrir la dirección** (el guard no decide permisos): el marco muestra la barra que tendría en cualquier otra pantalla y el estado «Esta sección es solo para el operador de plataforma» (`PlatformDenied`, un `EmptyState` como los demás «solo para…»; la API responde 403 `prohibido`). Ninguna barra del cliente, del dueño ni del colaborador tiene un enlace del operador.
+- **«Mi cuenta» del operador:** la pantalla común (`/cuenta/*`) con la barra del operador y las secciones Datos, Seguridad y Apariencia. **Sin «Avisos»** (los recordatorios son del cliente, lámina 22); `/cuenta/avisos` lleva a Datos.
+
+### Barberías (lámina 47)
+Título «Barberías», la línea «Estado, dueño y meses de alquiler pendientes de cada barbería.» y el botón «Registrar barbería» (ícono «+» de 16 px). Bajo ellos, el campo de búsqueda («Buscar barbería por nombre», 480 px como máximo en escritorio) y el control segmentado «Todas / Activas / Bloqueadas». **La API filtra** (`estado`, `buscar`); no hay paginación. La búsqueda espera 300 ms tras la última tecla y el filtro de estado pide al instante.
+- **Escritorio:** tabla con encabezados «Barbería» (nombre, que es el enlace al detalle, y la ciudad), «Enlace» (`/b/enlace`), «Estado», «Dueño» (nombre, correo y teléfono) y «Meses pendientes» (cifras tabulares, a la derecha). **Celular:** una tarjeta de 16 px con borde `line` por barbería, con los mismos datos y «Meses pendientes: N». Ambas listas existen en la página y la hoja de estilos oculta la que no corresponde.
+- **Etiqueta de estado:** la misma de todo el sistema (`StatusLabel`, ver «Etiqueta de estado»): solo texto, sin punto ni ícono ni color de estado. «Activa» y «Bloqueada» en `fg`.
+- **Estados:** cargando (esqueleto, `aria-busy`, los controles se quedan); error («No pudimos cargar las barberías», «Revise su conexión e inténtelo de nuevo.» y «Reintentar», con `ErrorState`); **vacío por filtro** («Ninguna barbería coincide», con el texto que nombra el estado y la búsqueda y «Quitar filtros»; **no es un error**: sin `role="alert"` y con los controles a la vista); y vacío sin barberías («Aún no hay barberías registradas», sin controles). Una región `role="status"` anuncia el total («3 barberías.») o «Ninguna barbería coincide.».
+
+### Detalle de la barbería (lámina 48)
+«Volver a Barberías», el nombre (`h1`) y su etiqueta de estado. Secciones «Barbería» (nombre, ciudad, enlace público, estado), «Dueño» (nombre, correo, teléfono) y «Alquiler» (**en celular va primero**): «Meses pendientes» y la tabla «Cuotas de alquiler» con «Vence» («10 jul 2026»), «Monto» (`₡25.000`) y «Estado». La nota «Solo las cuotas vencidas sin pagar cuentan como meses pendientes.» y, al pie, la nota de que el operador no ve datos operativos. **No muestra el teléfono de la barbería** (PL-03).
+- **Etiqueta de la cuota:** también `StatusLabel`, solo texto: «Pendiente» o «Pagada». Una cuota pendiente que aún no vence dice «Pendiente» con su fecha; el cliente no calcula qué meses cuentan: los cuenta la API (`meses_pendientes`).
+- **Cuotas del contrato:** la API declara `cuotas` como una lista de cualquier cosa; el cliente comprueba cada elemento (`vence`, `monto`, `estado`) antes de mostrarlo y descarta el que no tenga esa forma (`readInstallments`).
+- **Estados:** cargando (esqueleto), error con «Reintentar», «No encontramos esta barbería» (404) y «acceso denegado» (403).
+
+### Registrar barbería (lámina 49)
+«Volver a Barberías», «Registrar barbería», «Registre la barbería y a su dueño. El enlace público se genera solo a partir del nombre.» y dos grupos (`fieldset`): «Datos de la barbería» (Nombre, Ciudad, Teléfono) y «Datos del dueño» (Nombre completo, Correo electrónico con su ayuda «Si ese correo ya tiene cuenta, se le asigna el rol de dueño y su contraseña no cambia.», Teléfono), en una columna de 640 px. El teléfono se escribe como 8812-3456 y viaja con sus 8 dígitos.
+- **Errores:** por campo, junto al campo y asociados a él (`aria-describedby`, `aria-invalid`), con los textos de la lámina; el primer campo con error toma el foco. Los 422 de la API (`errores`, con `dueno.nombre`, `dueno.correo` y `dueno.telefono`) se muestran en su campo. Un 409 (el correo es de un operador) se muestra en el correo. Un fallo de red o un tiempo agotado (sin respuesta del servidor) no ofrece «Reintentar» a ciegas: el `ErrorState` dice «Es posible que la barbería sí se haya creado: revise «Barberías» antes de volver a intentarlo», con un enlace a «Barberías» y el botón secundario «Volver a intentar». Un fallo con respuesta de la API que no es de un campo (por ejemplo un 500) conserva «Reintentar». Lo escrito se mantiene.
+- **Éxito con cuenta creada:** «Barbería registrada», «Se creó la primera cuota de alquiler.», el resumen (barbería, ciudad, enlace público, dueño y correo) y la **contraseña temporal una sola vez**, con «Se muestra una sola vez / No se vuelve a ver al salir de esta pantalla. Entréguesela al dueño: debe cambiarla en su primer ingreso.» y el botón «Copiar» (cambia a «Copiada»; una región `role="status"` anuncia «Contraseña copiada al portapapeles.» y, si el navegador la rechaza, un `role="alert"` dice que se copie a mano). El foco pasa al título del resultado.
+- **La contraseña no se guarda:** vive solo en el estado de la pantalla (`useShopRegistration`): ni en Pinia, ni en `sessionStorage` o `localStorage`, ni en la dirección, ni en un registro. Se descarta con «Registrar otra», con «Ver barbería» y al salir de la pantalla por cualquier camino.
+- **Éxito con la cuenta existente:** el mismo resumen y un aviso informativo (`InlineNotice`, no un error): «El correo ya tenía una cuenta: se le asignó el rol de dueño de esta barbería y su contraseña no cambia.», sin contraseña ni botón de copiar.
+- **Registro del texto:** todo en «usted», también los errores por campo («Escriba el nombre de la barbería.»). La lámina 49 los dibuja en «tú»; se unificó a pedido del dueño del proyecto.
+
+## Barbería bloqueada y alquiler (#308, láminas 50 a 52)
+
+RF-59, PL-05, PL-06, PL-08, PL-09. Diseño de origen: láminas 50, 51 y 52 de la v7. Son pantallas del cliente web solamente: la API decide los permisos y el bloqueo.
+
+### Rutas y quién llega adónde
+- `/b/:enlace/no-disponible` (`shop-blocked`, pública): la lámina 50, para el cliente y para quien no tiene rol. `ShopBlockedView` pregunta al enlace público: un 409 `barberia-bloqueada` es su respuesta (trae `nombre` y `ciudad`); un 200 lleva a la portada.
+- `/barberias/:barberia/bloqueada` (`staff-blocked`): la lámina 51, para el colaborador. El dueño no llega aquí (va a «Alquiler») ni una barbería que funciona.
+- `/barberias/:barberia/alquiler` (`staff-rent`, solo el dueño): la lámina 52. También se abre con la barbería activa (enlace «Alquiler» de la barra del dueño).
+- **Manejo central del 409:** el cliente HTTP avisa (`setBarbershopBlockedHandler`) y `router/blocked.ts` lee de nuevo la lista de barberías para saber el rol: dueño a «Alquiler», colaborador al aviso, cliente o sin rol a la lámina 50. Ninguna pantalla muestra un error genérico por ese 409. La guarda del router hace lo mismo antes de cargar: con la barbería bloqueada, toda ruta de la barbería lleva a la ventana del rol (`meta.blockedOk` marca las dos abiertas).
+- **El cliente que conserva algo (PL-09):** `my-bookings`, `booking-detail`, `waitlist` y `vouchers` llevan `meta.blockedMode = 'customer-own'`: no lo sacan a la lámina 50. `shopStore` lee la barbería de su lista (el enlace público de una barbería bloqueada no entrega su `id`) y queda en modo bloqueado (`shopStore.blocked`): se ve, se cancela una reserva, se sale de una fila y se rechaza una oferta; **reprogramar, continuar al pago, aceptar una oferta y comprar un bono se ven deshabilitados** (`aria-describedby` a la explicación) y no se muestra la cabecera de la barbería ni el catálogo. El 409 queda de respaldo: marca la barbería como bloqueada y la pantalla pasa a ese modo.
+- **La barra del dueño o del colaborador de una barbería bloqueada** solo lleva la marca, la barbería y la cuenta. El selector de barbería (`/negocios`) conserva la bloqueada y la rotula «Bloqueada».
+
+### Pantalla de bloqueo (`BlockedNotice`, nuevo)
+Columna de 640 px con el mensaje a la izquierda, un círculo de 56 px (borde `line-strong`, relleno `surface`, ícono `fg-muted` de 24 px: «Ban» para el cliente, «Lock» para el personal) y el `h1` de 24 px, que toma el foco al cargar. La lámina 50 va en «tú» (así está en la lámina) y la 51 en «usted». Con `tiene_actividad`, la línea «Para administrar tus reservas actuales con esta barbería ingresa a:» y el acceso «Mis reservas»; sin actividad, ninguna de las dos.
+
+### Cuota de alquiler (`RentInstallments`, nuevo)
+Tarjeta de 16 px con el `h2` «Cuotas» y una tabla con `caption` oculto, «Vence» («10 jul 2026»), «Monto» (`₡25.000`, cifras tabulares) y «Estado» con `StatusLabel` («Pendiente» o «Pagada»). La más antigua primero. El monto de la lámina es de ejemplo: se muestra el que devuelve la API.
+
+### Paso de pago del alquiler (`RentPaymentStep`, nuevo)
+Reutiliza el de las reservas: `CardForm` (la tarjeta se cambia por un identificador directo en ONVO; nunca llega a la API), `SinpeForm`, `SinpeInstructions`, `OptionGroup`, `usePaymentPolling` y `BaseButton`. La pasarela de la plataforma y sus métodos los dice la API (`pasarela`, `metodos_de_pago` de «Alquiler»): ONVO con tarjeta y SINPE Móvil, PayPal solo con «Continuar a PayPal». Arriba, «Meses pendientes» (en `danger` si hay) y «Monto a pagar», y el botón «Pagar ₡75.000».
+
+### Estados de «Alquiler»
+Con meses pendientes y bloqueada (`role="status"`, «Su barbería está bloqueada»); pago en curso (el botón dice «Pagando…», deshabilitado y `aria-busy`); **«Esperando la confirmación del pago»** (`role="status"` `aria-live="polite"`: volver del navegador no desbloquea; se revisa cada 3 s hasta 3 minutos) con «Si no completó el pago, podrá intentarlo de nuevo a las HH:MM» (`vence_el` del pago) y, pasada esa hora, «Intentar de nuevo»; **«Aún no recibimos la confirmación»** con «Revisar de nuevo» cuando la espera se agota o la lectura falla (ni pagado ni fallido); pago fallido (`role="alert"`, el `motivo` de la API); pago confirmado y desbloqueada; sin meses pendientes (barbería activa); cargando (esqueleto); y error con «Reintentar». **Solo la API confirma:** la dirección de retorno de la pasarela (`/pago/retorno`) solo lleva a la ventana, que consulta el pago; «Pago confirmado» y el desbloqueo salen únicamente de un pago `aprobado`, y entonces se leen de nuevo el alquiler y la lista de barberías.
+
+### Divergencias de las láminas 50 a 52
+1. **Cuotas sin punto ni check:** `StatusLabel` es solo texto en todo el sistema (ver «Etiqueta de estado»); la lámina dibuja un punto ámbar en «Pendiente» y un check en «Pagada».
+2. **«Tipo de error: barberia-bloqueada»** (lámina 51) va en la fuente del texto, 12 px, en `fg-muted`: la guía no admite fuentes monoespaciadas.
+3. **Selector de barbería abierto (51e):** se usa el selector `/negocios` con el botón «Cambiar barbería»; no hay desplegable en la barra, como en la lámina 26b.
+4. **Botón de 48 px**, no de 52: los flujos de pago usan `size="large"`.
+5. **«Aún no recibimos la confirmación» y «Revisar de nuevo»**, y «Intentar de nuevo» tras `vence_el`, no están en las láminas: siguen el patrón de «Verificar ahora» de las reservas.
+6. **«Pagar» con el paso de pago real** en lugar del recuadro punteado «Paso de pago de la pasarela» (lámina 52c): la lámina lo dibuja como un lugar reservado.
+7. **Identidad de la barbería (lámina 50):** el nombre y la ciudad vienen del 409 del enlace público; con sesión sin ellos se usa el nombre de la lista y no se muestra la ciudad.
+8. **«Mis filas» y «Mis bonos»** (enlaces bajo el aviso de «Mis reservas» bloqueada): la lámina 50 solo ofrece «Mis reservas», pero la actividad también incluye bonos y filas y salir de una fila o rechazar una oferta se hace allí.
+9. **«Ir a la agenda» tras pagar** no redirige solo: la persona lee la confirmación y entra cuando quiere.
+
 ## Pendiente
 
+- **Operador de plataforma (láminas 46 a 49):** se omitió lo que la API no entrega o el issue no pide. (1) «Monto a pagar» del alquiler del detalle (lámina 48): el issue no lo incluye y los montos de la lámina son de ejemplo (PD-09). (2) El aviso previo de la lámina 49e («Este correo ya tiene una cuenta…»): la API no tiene una consulta de correos; el aviso sale solo con la respuesta del alta. (3) El teléfono de la barbería, que el contrato no entrega (PL-03).
 - **Mi cuenta:** la sección «Idioma» (#108) se suma cuando exista su pantalla; «Avisos» (#106) ya existe y es solo del cliente. El dueño y el colaborador entran a «Mi cuenta» por el menú de su barra (ver «Barra del personal»).
 - **Agenda del personal (láminas 26 a 28):** se omitió lo que la API aún no entrega. (1) «Pago», «Depósito» y «Estado del depósito» del dueño: la API aún no entrega el pago del detalle (solo `precio` y `saldo_pendiente`); se muestran «Total» y «Saldo pendiente». (2) «(dueño)» junto al autor del historial: la API entrega el nombre o «Sistema», sin rol. (3) «Le avisamos al cliente por correo»: el aviso llega con #96. (4) El desplegable de barbería de la lámina 26b: se usa el selector `/negocios` con el enlace «Cambiar de barbería». (5) Las etiquetas de estado van sin punto, como en el resto de pantallas (ver «Etiqueta de estado»).
 - **Por confirmar con ONVO:** los formatos de la identificación del SINPE Móvil de cada tipo (tabla de «Campo de texto»).

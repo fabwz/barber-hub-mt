@@ -7,7 +7,7 @@ use Src\Catalog\OpeningHours\Infrastructure\Http\Controllers\TimeSlotController;
 
 // Administration: only the owner of the barbershop. There is no public route: availability (#53) reads the schedule through its use case.
 Route::prefix('barberias/{barberia}/administracion/horario')
-    ->middleware(['auth:sanctum', 'barbershop', 'role:owner'])
+    ->middleware(['auth:sanctum', 'barbershop:member,closed', 'role:owner'])
     ->name('catalog.opening-hours.')
     ->controller(TimeSlotController::class)
     ->whereUuid(['barberia', 'franja'])

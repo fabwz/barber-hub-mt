@@ -335,6 +335,8 @@ final class ManageCollaboratorsTest extends TestCase
 
         $this->scopeQueriesTo($this->puraNavaja);
         $this->app->instance(BarbershopContext::class, new FixedBarbershopContext(new BarbershopId($this->puraNavaja)));
+        // The collaborator repository is scoped and keeps the context of the earlier requests; build it again with the new one.
+        $this->app->forgetScopedInstances();
         $offering = $this->app->make(ListCollaboratorsOfferingService::class);
 
         $this->assertSame([$ana], array_map(fn ($collaborator): string => $collaborator->id->value, $offering->execute($this->kidsHaircut)));
@@ -580,9 +582,9 @@ final class ManageCollaboratorsTest extends TestCase
             $route = app('router')->getRoutes()->getByName($name);
 
             $this->assertNotNull($route);
-            $this->assertSame(['auth:sanctum', 'barbershop', 'role:owner'], array_values(array_filter(
+            $this->assertSame(['auth:sanctum', 'barbershop:member,closed', 'role:owner'], array_values(array_filter(
                 $route->gatherMiddleware(),
-                fn (mixed $middleware): bool => is_string($middleware) && in_array($middleware, ['auth:sanctum', 'barbershop', 'role:owner', 'barbershop:public'], true),
+                fn (mixed $middleware): bool => is_string($middleware) && in_array($middleware, ['auth:sanctum', 'barbershop:member,closed', 'role:owner', 'barbershop:public,closed'], true),
             )));
         }
 

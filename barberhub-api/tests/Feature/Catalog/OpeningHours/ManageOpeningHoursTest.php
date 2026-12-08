@@ -244,9 +244,9 @@ final class ManageOpeningHoursTest extends TestCase
             $route = app('router')->getRoutes()->getByName($name);
 
             $this->assertNotNull($route);
-            $this->assertSame(['auth:sanctum', 'barbershop', 'role:owner'], array_values(array_filter(
+            $this->assertSame(['auth:sanctum', 'barbershop:member,closed', 'role:owner'], array_values(array_filter(
                 $route->gatherMiddleware(),
-                fn (mixed $middleware): bool => is_string($middleware) && in_array($middleware, ['auth:sanctum', 'barbershop', 'role:owner', 'barbershop:public'], true),
+                fn (mixed $middleware): bool => is_string($middleware) && in_array($middleware, ['auth:sanctum', 'barbershop:member,closed', 'role:owner', 'barbershop:public,closed'], true),
             )));
         }
 

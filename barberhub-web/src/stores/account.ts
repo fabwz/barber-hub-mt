@@ -21,6 +21,11 @@ export const useAccountStore = defineStore('account', () => {
    * The router reads it to send the person to the mandatory change.
    */
   const temporaryPassword = ref<boolean | null>(null)
+  /**
+   * `true` when the account is a platform operator (RF-55); `null` while it is not known yet. The router and the
+   * navigation read it to choose the frame. It grants nothing: the API decides on every route (403 or 404).
+   */
+  const platformOperator = ref<boolean | null>(null)
   /** Whether the person wants the reminders by email (RF-47); `null` until `GET /cuenta/avisos` answers. */
   const remindersEnabled = ref<boolean | null>(null)
   const noticesStatus = ref<AccountStatus>('idle')
@@ -41,6 +46,7 @@ export const useAccountStore = defineStore('account', () => {
         email: account.correo,
       }
       temporaryPassword.value = account.contrasena_temporal
+      platformOperator.value = account.operador_de_plataforma === true
       useSessionStore().setUserId(typeof account.id === 'string' ? account.id : null)
       status.value = 'ready'
     } catch {
@@ -135,6 +141,7 @@ export const useAccountStore = defineStore('account', () => {
     profile.value = null
     status.value = 'idle'
     temporaryPassword.value = null
+    platformOperator.value = null
     remindersEnabled.value = null
     noticesStatus.value = 'idle'
   }
@@ -143,6 +150,7 @@ export const useAccountStore = defineStore('account', () => {
     profile,
     status,
     temporaryPassword,
+    platformOperator,
     remindersEnabled,
     noticesStatus,
     load,

@@ -154,6 +154,8 @@ final class ListSlotsTest extends TestCase
     public function test_the_number_of_queries_does_not_grow_with_the_collaborators(): void
     {
         $count = function (): int {
+            // Each call stands for a request of its own: the memory of the staff does not outlive the request.
+            $this->app->forgetScopedInstances();
             DB::flushQueryLog();
             DB::enableQueryLog();
             $this->useCase()->execute($this->degradado, self::TUESDAY, null, $this->now());

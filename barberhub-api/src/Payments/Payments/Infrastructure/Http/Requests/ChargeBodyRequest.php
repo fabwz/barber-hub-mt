@@ -7,8 +7,11 @@ namespace Src\Payments\Payments\Infrastructure\Http\Requests;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Src\Payments\Payments\Application\Contracts\PaymentGateway;
 use Src\Payments\Payments\Application\DTOs\PaymentInput;
 use Src\Payments\Payments\Application\PaymentGatewayResolver;
+use Src\Payments\Payments\Domain\Exceptions\PaymentMethodNotSupportedException;
+use Src\Payments\Payments\Domain\ValueObjects\PaymentMethod;
 use Src\Payments\Payments\Infrastructure\Http\PaymentNames;
 
 /**
@@ -66,7 +69,17 @@ abstract class ChargeBodyRequest extends FormRequest
 
         $method = PaymentNames::methodOf($name);
 
-        return $this->container->make(PaymentGatewayResolver::class)->forNewCharge($method)->requiredInput($method);
+        return $this->gatewayFor($method)->requiredInput($method);
+    }
+
+    /**
+     * The gateway that would charge with the method: the one of the barbershop, or the one of the platform for the rent.
+     *
+     * @throws PaymentMethodNotSupportedException when the gateway does not admit the method
+     */
+    protected function gatewayFor(PaymentMethod $method): PaymentGateway
+    {
+        return $this->container->make(PaymentGatewayResolver::class)->forNewCharge($method);
     }
 
     /** Tell whether the gateway asks for the piece of data. */

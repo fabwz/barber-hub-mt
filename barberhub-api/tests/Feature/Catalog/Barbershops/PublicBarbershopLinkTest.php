@@ -117,6 +117,35 @@ final class PublicBarbershopLinkTest extends TestCase
         $this->assertSame([], array_values(array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'auth'))));
     }
 
+    /**
+     * A blocked barbershop answers 409 `barberia-bloqueada` through its link with its name and city and nothing else: no id, phone, address, email,
+     * link, owner or operation (RF-59, PL-08). Unblocking it opens it again on the very next request (PL-11).
+     */
+    public function test_a_blocked_barbershop_answers_with_its_name_and_city_and_nothing_else(): void
+    {
+        $id = $this->insertBarbershop('Barbería Pura Navaja', 'pura-navaja');
+        DB::table('barbershops')->where('id', $id)->update([
+            'blocked_at' => '2030-03-01 00:10:00-06',
+            'address' => 'Avenida Central, 200 m norte del parque',
+            'contact_email' => 'contacto@purapnavaja.test',
+        ]);
+
+        $response = $this->getJson('/api/v1/enlaces/pura-navaja')
+            ->assertStatus(409)
+            ->assertHeader('Content-Type', 'application/problem+json')
+            ->assertJsonPath('type', rtrim((string) config('app.url'), '/').'/problemas/barberia-bloqueada')
+            ->assertJsonPath('nombre', 'Barbería Pura Navaja')
+            ->assertJsonPath('ciudad', 'San Carlos');
+
+        $this->assertEqualsCanonicalizing(['type', 'title', 'status', 'detail', 'instance', 'nombre', 'ciudad'], array_keys((array) $response->json()));
+        foreach ([$id, '2460-0000', 'Avenida Central', 'contacto@purapnavaja.test', 'pura-navaja'] as $secret) {
+            $this->assertStringNotContainsString($secret, (string) $response->getContent(), 'The block gives away more than the name and the city.');
+        }
+
+        DB::table('barbershops')->where('id', $id)->update(['blocked_at' => null]);
+        $this->getJson('/api/v1/enlaces/pura-navaja')->assertOk()->assertJsonPath('data.id', $id);
+    }
+
     /** Insert a barbershop straight into the table and return its identifier. */
     private function insertBarbershop(string $name, string $link): string
     {

@@ -1,0 +1,7 @@
+=== 3 POST lentos simultáneos ===
+health a los 2 s: código 200, 0.065716s
+login a los ~3 s: código 201, 0.291276s
+=== 4 POST lentos simultáneos ===
+health a los 2 s: código 200, 0.067323s
+login a los ~3 s: código 201, 0.278798s
+(modo del proveedor falso vuelto a rápido)

@@ -10,6 +10,7 @@ import {
   writeStoredPayment,
   writeStoredVoucherPayment,
 } from '@/composables/usePayment'
+import { readStoredRentPayment, writeStoredRentPayment } from '@/composables/useRentPayment'
 
 const route = useRoute()
 const router = useRouter()
@@ -33,7 +34,18 @@ onMounted(() => {
   }
   const stored = readStoredPayment()
   if (stored === null) {
-    void router.replace('/')
+    // The rent of the shop (RF-59): its window asks the API for the payment; nothing here says it was paid.
+    const rent = readStoredRentPayment()
+    if (rent === null) {
+      void router.replace('/')
+      return
+    }
+    if (cancelled) writeStoredRentPayment(null)
+    void router.replace({
+      name: 'staff-rent',
+      params: { barberia: rent.barberia },
+      query: cancelled ? { retorno: '1', cancelado: '1' } : { retorno: '1' },
+    })
     return
   }
   // A cancelled payment is not resumed: the person chooses again.

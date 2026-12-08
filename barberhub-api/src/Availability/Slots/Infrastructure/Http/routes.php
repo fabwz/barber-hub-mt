@@ -7,6 +7,6 @@ use Src\Availability\Slots\Infrastructure\Http\Controllers\AvailabilityControlle
 
 // Public: a customer looks for a space before having any session (RD-18).
 Route::get('barberias/{barberia}/disponibilidad', [AvailabilityController::class, 'index'])
-    ->middleware('barbershop:public')
+    ->middleware('barbershop:public,closed')
     ->name('availability.slots.index')
     ->whereUuid('barberia');

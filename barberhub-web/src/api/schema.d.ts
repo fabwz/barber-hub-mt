@@ -5,6 +5,106 @@
  */
 
 export interface paths {
+    "/invitaciones/consulta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consultar una invitación con su enlace
+         * @description Ruta pública, sin sesión (RF-06). Recibe el `token` del enlace y responde la barbería que invita, el correo invitado y si ese correo ya tiene cuenta (`cuenta_existente`), para que la pantalla pida solo lo que falta. No gasta el enlace. Un enlace desconocido, vencido, ya usado o cancelado responde 422 `datos-invalidos` con `errores.token`, sin decir cuál de los casos es. Se limita a 10 solicitudes por minuto por dirección IP; la siguiente responde 429 `demasiadas-solicitudes` con `Retry-After`. Es POST para que el token no viaje en la dirección ni quede en los registros.
+         */
+        post: operations["catalog.invitation-links.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitaciones/aceptacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aceptar una invitación
+         * @description Ruta pública, sin sesión (RF-06, UP-04). La barbería sale del propio enlace, nunca del cuerpo. Si el correo no tiene cuenta, `nombre` y `contrasena` son obligatorias y la contraseña debe cumplir SE-07 (`errores.contrasena` lista los requisitos que faltan, y el enlace no se gasta); la cuenta queda activa, con la contraseña que la persona eligió. Si ya tiene cuenta, se le asigna el rol de colaborador sin cambiar su contraseña y `nombre` y `contrasena` se ignoran. En ambos casos queda su perfil de colaborador con los servicios invitados. Un enlace desconocido, vencido, ya usado o cancelado responde 422 `datos-invalidos` con `errores.token`. Si el correo ya tiene un rol en esa barbería responde 409 `conflicto` y el enlace no se gasta (UP-07). Se limita a 10 solicitudes por minuto por dirección IP. Responde 204.
+         */
+        post: operations["catalog.invitation-links.accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/alquiler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar el alquiler de la barbería
+         * @description Solo el dueño de la barbería (RF-59, PL-06), también con la barbería bloqueada: es la única ventana que el bloqueo le deja abierta (PL-08). Trae `meses_pendientes` (las cuotas vencidas sin pagar, contadas; una que vence hoy, en hora de Costa Rica, todavía no cuenta), `monto_pendiente` (colones que liquida un pago ahora: la suma de esas cuotas, con el IVA de 13 % incluido), `puede_pagar` (verdadero solo si hay meses pendientes) y `cuotas`, todas, la de vencimiento más reciente primero, con `vence`, `monto` y `estado` (`pendiente` o `pagada`), más `pasarela` (`onvo` o `paypal`) y `metodos_de_pago` (`tarjeta` y `sinpe_movil` con ONVO, solo `tarjeta` con PayPal): la pasarela con la que la plataforma cobra el alquiler, que no es la que la barbería eligió para sus reservas, para que el cliente sepa qué pedir antes de pagar. Una barbería sin pendientes responde 200 con `meses_pendientes` en 0 y `puede_pagar` en falso. Un colaborador o un cliente recibe 403 `prohibido` (409 `barberia-bloqueada` si la barbería está bloqueada); quien no tiene rol en la barbería, incluido el operador de plataforma, 404 `no-encontrado`. Nunca trae el medio con que el dueño pagó.
+         */
+        get: operations["catalog.rent.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/alquiler/pagos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pagar el alquiler
+         * @description Solo el dueño (RF-59, PL-06), también con la barbería bloqueada. Crea un solo cobro en la pasarela activa de la plataforma (una configuración de la plataforma, no la que la barbería eligió para sus reservas) por **todos** los meses pendientes: la suma de las cuotas vencidas sin pagar; una cuota que vence más adelante no se cobra. Con `metodo` `tarjeta` o `sinpe_movil`, el cuerpo lleva solo los campos que esa pasarela exige para el medio (`token`, o `telefono`, `identificacion` y `tipo_identificacion`); el número de la tarjeta nunca llega a este servidor y el monto, las cuotas y la barbería nunca vienen del cuerpo. Responde 201 con el pago; `accion_siguiente` dice qué hace el dueño (ir a una página o transferir por SINPE Móvil el monto exacto). Este cobro no paga las cuotas ni desbloquea la barbería: eso lo hace solo el aviso verificado e idempotente de la pasarela (PA-03, RF-22); la redirección del navegador no cambia nada. El cliente consulta el estado con `GET /barberias/{barberia}/administracion/alquiler/pagos/{pago_alquiler}` hasta que el pago queda `aprobado`. `vence_el` dice desde cuándo un pago `pendiente` deja de reutilizarse: hasta entonces pagar de nuevo devuelve ese mismo pago y, pasada esa hora, crea otro. Si la barbería ya tiene un pago de alquiler `pendiente` de hace menos de 30 minutos, devuelve ese pago con 200 y no cobra otra vez; uno más antiguo (la persona cerró la página de la pasarela sin pagar) pasa a `vencido` y se crea uno nuevo con 201, así que el dueño de una barbería bloqueada nunca queda atrapado. Si la aprobación de un pago vencido llega tarde, igual liquida las cuotas que sigan pendientes. Un pago `rechazado` trae el `motivo`, deja las cuotas pendientes y se puede reintentar. Sin meses pendientes responde 409 `conflicto`. Si la pasarela no responde o rechaza nuestras credenciales responde 503 `servicio-no-disponible` (si no llegó a crear el cobro el pago queda `fallido`; si falló al confirmarlo queda `pendiente` y no se vuelve a cobrar solo); si no acepta los datos, 422 `datos-invalidos`. Un método que la pasarela de la plataforma no admite responde 422 `datos-invalidos` en `metodo`. Todo cobro corre en el modo de pruebas de la pasarela (PA-09). Un colaborador o un cliente recibe 403 `prohibido` (409 `barberia-bloqueada` si la barbería está bloqueada); quien no tiene rol en la barbería, incluido el operador de plataforma, 404 `no-encontrado`.
+         */
+        post: operations["payments.rent.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/alquiler/pagos/{pago_alquiler}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar un pago de alquiler
+         * @description Solo el dueño (RF-59). Devuelve el pago de alquiler tal como está guardado y no consulta a la pasarela ni cambia nada: solo el aviso verificado de la pasarela lo aprueba, paga las cuotas y desbloquea la barbería, así que el cliente espera aquí la confirmación y no la da por hecha (PA-03). Un pago `pendiente` sigue esperando el aviso y trae `vence_el`; `aprobado` quiere decir que las cuotas ya están pagadas y la barbería desbloqueada; `rechazado` y `fallido` dejan las cuotas pendientes y permiten pagar de nuevo; `vencido` es un pago pendiente que pasó de 30 minutos y fue reemplazado por uno nuevo. Un pago inexistente o de otra barbería responde 404 `no-encontrado`. Un colaborador o un cliente recibe 403 `prohibido` (409 `barberia-bloqueada` si la barbería está bloqueada).
+         */
+        get: operations["payments.rent.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/archivos/barbershops/{barberia}/{carpeta}/{archivo}": {
         parameters: {
             query?: never;
@@ -25,7 +125,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/barberias": {
+    "/plataforma/barberias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar las barberías como operador
+         * @description Solo el operador de plataforma (RF-56, PL-03). Lista todas las barberías por nombre, sin paginar. Cada una trae `id`, `nombre`, `ciudad`, `enlace`, `estado` (`activa` o `bloqueada`), `dueno` (`nombre`, `correo` y `telefono`) y `meses_pendientes` (cuotas vencidas sin pagar; una que vence hoy, en hora de Costa Rica, todavía no cuenta). Nunca trae el teléfono de la barbería, servicios, reservas, pagos de clientes, bonos, clientes ni colaboradores. `estado` filtra por estado y `buscar` por nombre, sin distinguir mayúsculas ni tildes; un filtro sin resultados responde una lista vacía. Si una barbería tuviera más de un dueño se muestra el activo más antiguo. Responde 401 `no-autenticado` sin token y 403 `prohibido` a toda cuenta que no sea operador.
+         */
+        get: operations["catalog.barbershops.platform.index"];
+        put?: never;
+        /**
+         * Registrar una barbería y su dueño
+         * @description Solo el operador de plataforma (RF-01, PL-02). Crea la barbería con nombre, ciudad y teléfono de contacto, sin servicios ni horario y con la modalidad de cobro «sin pago», su `enlace` público (derivado del nombre, por ejemplo `pura-navaja`, o `pura-navaja-2` si ya existe; se genera una sola vez y no cambia), su primera cuota de alquiler y el rol de dueño de la persona de `dueno` (nombre, correo y teléfono). Si el correo del dueño no tiene cuenta, la crea con una contraseña temporal que cumple la política, obliga a cambiarla en el primer ingreso y la devuelve **una sola vez** en `dueno.contrasena_temporal`, con `dueno.cuenta_creada: true`; la respuesta no se guarda en caché y la contraseña no queda en ningún registro. Si el correo ya tiene cuenta, esa persona recibe el rol sin cambiar nada de su cuenta: `dueno.cuenta_creada: false` y `dueno.contrasena_temporal: null`. Todo se hace en una sola transacción y queda en el registro técnico con el operador como autor. Responde 401 `no-autenticado` sin token, 403 `prohibido` a toda cuenta que no sea operador, 409 `conflicto` si el correo del dueño es de un operador (un operador no tiene rol en ninguna barbería, PL-01) y 422 `datos-invalidos` si falta un dato o supera su largo máximo (`errores` lista cada campo).
+         */
+        post: operations["catalog.barbershops.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plataforma/barberias/{inquilino}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver una barbería como operador
+         * @description Solo el operador de plataforma (RF-56, PL-03). Trae los mismos datos del listado y `cuotas`, las cuotas del alquiler de la barbería con `vence`, `monto` (colones) y `estado` (`pendiente` o `pagada`), la de vencimiento más reciente primero. No trae el teléfono de la barbería ni nada de su operación. `{inquilino}` es el identificador de la barbería (no `{barberia}`: el operador no actúa dentro de una barbería); una barbería que no existe responde 404 `no-encontrado`. Responde 401 `no-autenticado` sin token y 403 `prohibido` a toda cuenta que no sea operador.
+         */
+        get: operations["catalog.barbershops.platform.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/ausencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar los bloqueos vigentes
+         * @description Trae los bloqueos de agenda de todos los colaboradores que todavía no terminan, del más próximo al más lejano. Solo el dueño: un colaborador o un cliente recibe 403 `prohibido` y quien no tiene rol en la barbería, 404 `no-encontrado`.
+         */
+        get: operations["catalog.absences.index"];
+        put?: never;
+        /**
+         * Bloquear la agenda de un colaborador
+         * @description Bloquea al `colaborador` desde `fecha_desde` hasta `fecha_hasta` (ambas incluidas, hora de Costa Rica). Sin horas cubre los días completos; con `hora_desde` y `hora_hasta` (juntas) empieza a esa hora el primer día y termina a esa hora el último. Un rango que ya terminó o que termina antes de empezar responde 422 `datos-invalidos`; un colaborador inactivo, 409 `conflicto`; uno que no es de la barbería, 404 `no-encontrado`. Si el rango cae sobre reservas confirmadas o temporales vigentes del colaborador no se guarda y responde 409 `ausencia-con-reservas` con las más próximas en `reservas` y cuántas son en `total_reservas`: el dueño las reprograma o las cancela con las acciones de las reservas y vuelve a guardar. Solo el dueño.
+         */
+        post: operations["catalog.absences.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/ausencias/{ausencia}": {
         parameters: {
             query?: never;
             header?: never;
@@ -34,12 +202,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        post?: never;
         /**
-         * Registrar una barbería
-         * @description Crea una barbería con nombre, ciudad y teléfono de contacto, sin servicios ni horario, y deja a la persona autenticada como su dueña activa (`rol: dueno`). Una persona puede registrar varias barberías. La respuesta trae el `enlace` público, derivado del nombre (por ejemplo `pura-navaja`, o `pura-navaja-2` si ya existe), que se genera una sola vez y no cambia. Responde 401 `no-autenticado` sin token y 422 `datos-invalidos` si falta un dato o supera su largo máximo (`errores` lista cada campo).
+         * Quitar un bloqueo
+         * @description Los espacios del colaborador vuelven a ofrecerse según su horario. Responde 404 `no-encontrado` si el bloqueo no existe en la barbería. Solo el dueño.
          */
-        post: operations["catalog.barbershops.store"];
-        delete?: never;
+        delete: operations["catalog.absences.destroy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -152,6 +320,26 @@ export interface paths {
          * @description La fecha vuelve a regirse por el horario semanal. Responde 404 `no-encontrado` si el cierre no existe en la barbería. Solo el dueño.
          */
         delete: operations["catalog.closures.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/clientes-asistidos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Buscar clientes asistidos
+         * @description Busca entre los clientes asistidos de la barbería por una parte del `nombre` o del teléfono (`busqueda`, sin distinguir mayúsculas), ordenados por nombre y hasta 10; sin `busqueda` trae los primeros. Nunca trae a un cliente asistido de otra barbería (CL-06). No hay lista paginada: el dueño escribe más para acotar. Solo el dueño: un colaborador o un cliente recibe 403 `prohibido` y quien no tiene rol en la barbería, 404 `no-encontrado`. El cliente asistido se crea al registrar la reserva (`POST /reservas/asistida`).
+         */
+        get: operations["reservations.assisted-clients.index"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -338,7 +526,7 @@ export interface paths {
         };
         /**
          * Ver mi cuenta
-         * @description Devuelve el `id` de la propia cuenta (el cliente web lo usa para suscribirse a su canal privado `private-usuario.{usuario}`, RF-35), el nombre, el teléfono y el correo de la persona autenticada (RF-45), y `contrasena_temporal`, que indica si todavía debe cambiar la contraseña temporal (UP-04) para que el cliente la lleve al cambio obligatorio sin esperar un 403. Es una de las pocas rutas que una contraseña temporal permite. Solo muestra la cuenta de la sesión, sea cliente, colaborador o dueño.
+         * @description Devuelve el `id` de la propia cuenta (el cliente web lo usa para suscribirse a su canal privado `private-usuario.{usuario}`, RF-35), el nombre, el teléfono y el correo de la persona autenticada (RF-45), y `contrasena_temporal`, que indica si todavía debe cambiar la contraseña temporal (UP-04) para que el cliente la lleve al cambio obligatorio sin esperar un 403, y `operador_de_plataforma`, que indica si la cuenta es de un operador de plataforma (RF-55) para que el cliente lo lleve a sus pantallas, sin que eso le dé permisos: la API los decide en cada ruta. Es una de las pocas rutas que una contraseña temporal permite. Solo muestra la cuenta de la sesión, sea cliente, colaborador o dueño.
          */
         get: operations["identity.profile.show"];
         /**
@@ -367,6 +555,46 @@ export interface paths {
          */
         put: operations["identity.password.update"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contrasena/recuperacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solicitar el enlace para restablecer la contraseña
+         * @description Ruta pública (RF-41). Responde siempre 202 sin cuerpo, exista o no una cuenta con ese correo: la respuesta no permite saberlo. Si la cuenta existe y está activa, el enlace sale por correo desde la cola; es válido 60 minutos, se usa una sola vez y reemplaza al anterior (SE-06). Se aceptan como máximo 5 solicitudes por hora por correo y 5 por dirección IP; la sexta responde 429 `demasiadas-solicitudes` con `Retry-After` en segundos.
+         */
+        post: operations["identity.password-recovery.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contrasena/restablecimiento": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restablecer la contraseña con el enlace
+         * @description Ruta pública (RF-41). Recibe el `token` del enlace y la `contrasena_nueva`, que debe tener al menos 8 caracteres, con mayúscula, minúscula, número y signo especial (SE-07); `errores.contrasena_nueva` lista todos los requisitos que faltan y el enlace no se gasta. Un enlace desconocido, vencido (a los 60 minutos) o ya usado responde 422 `datos-invalidos` con `errores.token`, sin decir cuál de los tres casos es. Al terminar cierra todas las sesiones y todos los tokens de la cuenta, y la contraseña deja de ser temporal. Responde 204.
+         */
+        post: operations["identity.password-recovery.update"];
         delete?: never;
         options?: never;
         head?: never;
@@ -470,7 +698,7 @@ export interface paths {
         };
         /**
          * Consultar una barbería por su enlace
-         * @description Devuelve el `id` de la barbería, que es el que usan las demás rutas en `{barberia}`, y sus datos públicos. El enlace son minúsculas, dígitos y guiones. Responde 404 `no-encontrado` con el mensaje "Esta barbería no existe" si ninguna barbería tiene ese enlace o si el enlace no tiene ese formato.
+         * @description Devuelve el `id` de la barbería, que es el que usan las demás rutas en `{barberia}`, y sus datos públicos. El enlace son minúsculas, dígitos y guiones. Responde 404 `no-encontrado` con el mensaje "Esta barbería no existe" si ninguna barbería tiene ese enlace o si el enlace no tiene ese formato. Si la plataforma bloqueó la barbería por falta de pago del alquiler (RF-59, PL-08) responde 409 `barberia-bloqueada` y no devuelve sus datos: el problema trae solo `nombre` y `ciudad`, lo que el enlace ya mostraba a cualquiera, y nunca el teléfono, la dirección, el correo, el dueño ni nada de su operación.
          */
         get: operations["catalog.barbershops.show-by-link"];
         put?: never;
@@ -626,6 +854,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/barberias/{barberia}/administracion/invitaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar las invitaciones pendientes
+         * @description Trae las invitaciones que nadie ha aceptado y cuyo enlace no ha vencido (RF-06), de la más nueva a la más antigua. Las aceptadas, canceladas o vencidas no aparecen. Solo el dueño: un colaborador recibe 403 `prohibido` y quien no tiene rol en la barbería, 404 `no-encontrado`.
+         */
+        get: operations["catalog.invitations.index"];
+        put?: never;
+        /**
+         * Invitar a un colaborador por correo
+         * @description Guarda la invitación y deja en la cola el correo con el enlace para crear su contraseña (RF-06): válido 7 días y de un solo uso. El token no se guarda ni se devuelve; solo viaja en el correo. Invitar de nuevo al mismo correo reemplaza la invitación pendiente, y el enlace anterior deja de funcionar. Un servicio que no existe en la barbería responde 422 `datos-invalidos` con `errores` en `servicios.N`. Solo el dueño.
+         */
+        post: operations["catalog.invitations.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/administracion/invitaciones/{invitacion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancelar una invitación pendiente
+         * @description Borra la invitación: su enlace deja de funcionar al instante (RF-06). Responde 404 `no-encontrado` si no existe en la barbería, ya fue aceptada o ya venció. Solo el dueño.
+         */
+        delete: operations["catalog.invitations.destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/barberias/{barberia}/filas": {
         parameters: {
             query?: never;
@@ -695,7 +967,7 @@ export interface paths {
         };
         /**
          * Listar mis barberías
-         * @description Devuelve las barberías donde la persona autenticada tiene una membresía activa, ordenadas por `nombre`, con su `id` (el que las demás rutas usan en `{barberia}`), el `enlace` público el `rol` que tiene en cada una (`dueno`, `colaborador` o `cliente`) y su `colaborador`, el identificador de su perfil de colaborador en esa barbería (el del colaborador y el del dueño que también atiende, CO-02), o `null` si no tiene perfil; solo se devuelve el de la propia persona. Una persona puede tener roles distintos en barberías distintas. Una membresía inactiva, como la de un colaborador desactivado, no aparece, y solo salen las membresías de la propia persona. Sin ninguna, `data` es una lista vacía. No lleva `{barberia}` porque no hay barbería en curso: el cliente guarda la elegida y la envía en las demás rutas, donde el servidor verifica la membresía (404 si no existe). Responde 401 `no-autenticado` sin token.
+         * @description Devuelve las barberías donde la persona autenticada tiene una membresía activa, ordenadas por `nombre`, con su `id` (el que las demás rutas usan en `{barberia}`), el `enlace` público el `rol` que tiene en cada una (`dueno`, `colaborador` o `cliente`) y su `colaborador`, el identificador de su perfil de colaborador en esa barbería (el del colaborador y el del dueño que también atiende, CO-02), o `null` si no tiene perfil; solo se devuelve el de la propia persona. Una persona puede tener roles distintos en barberías distintas. Una membresía inactiva, como la de un colaborador desactivado, no aparece, y solo salen las membresías de la propia persona. Una barbería bloqueada por falta de pago del alquiler sigue en la lista, con `bloqueada` en `true` (RF-43, PL-09); para el cliente de una barbería bloqueada, `tiene_actividad` dice si tiene reservas, bonos pagados o filas activas en ella (entonces el cliente web muestra el acceso a «Mis reservas»), y en cualquier otro caso es `null`. Sin ninguna, `data` es una lista vacía. No lleva `{barberia}` porque no hay barbería en curso: el cliente guarda la elegida y la envía en las demás rutas, donde el servidor verifica la membresía (404 si no existe). Responde 401 `no-autenticado` sin token.
          */
         get: operations["catalog.barbershops.mine"];
         put?: never;
@@ -886,6 +1158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plataforma/cuenta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver la cuenta del operador de plataforma
+         * @description Devuelve el `id`, el nombre y el correo del operador autenticado (RF-55). Solo la abre una cuenta marcada como operador de plataforma, que se crea únicamente por comando (PL-01): un dueño, un colaborador o un cliente reciben 403 `prohibido`. Una cuenta con contraseña temporal recibe 403 `contrasena-temporal` hasta que la cambia (RF-40). El operador no tiene barbería ni rol: en cualquier ruta de una barbería recibe 404, como quien no tiene rol.
+         */
+        get: operations["identity.platform.account.show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/barberias/{barberia}/reservas": {
         parameters: {
             query?: never;
@@ -904,6 +1196,26 @@ export interface paths {
          * @description Reserva el espacio de un `barbero` que empieza en `inicio` para un `servicio`, a nombre de la persona de la sesión. Si `barbero` se omite o va nulo es «cualquiera disponible» (DI-04): dentro de la misma transacción el servidor bloquea a los barberos que podrían atender, en orden fijo por identificador, vuelve a validar, cuenta sus reservas del día (confirmadas, temporales vigentes, completadas y ausentes) y asigna al libre con menos reservas y, si empatan, al de mayor antigüedad de alta; la respuesta trae el `barbero` asignado. Si ninguno está libre responde 409 `espacio-no-disponible` con `alternativas` de cualquier barbero, del mismo día y servicio. Vuelve a validar la disponibilidad en ese instante, con bloqueo del barbero, así que dos peticiones por el mismo espacio dejan exactamente una reserva. Si la barbería no cobra (modalidad `sin_pago`), la reserva queda `confirmada` de inmediato; si cobra, queda `temporal` con la hora límite de pago en `expira_en` (10 minutos). La respuesta informa además `monto_a_pagar` (lo que el servidor cobraría ahora según la política de la barbería), `saldo_en_local` y `vence_en`. La reserva temporal retiene el espacio hasta entonces y expira sola si el pago no llega (el espacio vuelve a estar disponible). Guarda el precio, la duración y el plazo de cancelación (24 horas, provisional) vigentes. Una persona sin rol en la barbería queda como cliente con su primera reserva; si la reserva falla, no queda ninguna membresía. El dueño o un colaborador de esa barbería recibe 403 `prohibido`. Si el espacio ya no está disponible responde 409 `espacio-no-disponible` y el miembro `alternativas` trae hasta 3 espacios del mismo día, barbero y servicio, los de inicio más próximo al pedido, con `barbero`, `inicio` y `fin`. Si la persona ya tiene una reserva confirmada que se solapa en la barbería, responde 409 `conflicto`. Un servicio o un barbero inexistente, inactivo o de otra barbería responde 404 `no-encontrado`, igual que una barbería inexistente; un dato mal escrito, 422 `datos-invalidos` con el campo. Con `con_bono` en `true` la reserva se paga con una sesión de un bono de la persona en esta barbería, sin depósito: queda `confirmada` de inmediato y la sesión se aparta en la misma transacción, así que el saldo nunca queda negativo (si dos peticiones compiten por la última sesión, una se confirma y la otra recibe 409 `saldo-insuficiente`). El servidor elige el bono, no la petición: entre los pagados que cubren el servicio y están vigentes en la fecha de la cita (la vigencia cuenta desde su activación y termina en `vence_en`), el que vence antes. No se cobra ninguna diferencia. Se evalúa en este orden: sin bonos pagados, 409 `saldo-insuficiente`; ninguno cubre el servicio, 409 `conflicto`; todos los que lo cubren están vencidos en la fecha de la cita, 409 `bono-vencido`; los vigentes no tienen sesiones, 409 `saldo-insuficiente`. Un bono de otra barbería nunca se usa. Si algo falla no queda reserva, sesión apartada ni membresía. En una barbería que no cobra (`sin_pago`) no hay nada que reemplazar: `con_bono` responde 422 `datos-invalidos` en ese campo y no se usa ninguna sesión. Cancelar a tiempo, o que cancele la barbería, reintegra la sesión; cancelar tarde la deja consumida.
          */
         post: operations["reservations.reservations.store"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/barberias/{barberia}/reservas/asistida": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar una reserva asistida
+         * @description El dueño registra una reserva para una persona que llega o llama y no tiene cuenta (RF-12). La persona es `cliente_asistido`, el identificador de uno ya registrado en la barbería (de `GET /clientes-asistidos`), o los datos de uno nuevo: `cliente_nombre` y `cliente_telefono` obligatorios y `cliente_correo` opcional; si se manda `cliente_asistido`, los `cliente_*` se ignoran. El cliente asistido existe solo en su barbería (CL-06): el identificador de uno de otra barbería responde 404 `no-encontrado`. `servicio`, `barbero` e `inicio` son los de un espacio de la consulta de disponibilidad (RF-10); aquí el `barbero` es obligatorio. Ocupa el espacio igual que una reserva en línea: en la misma transacción bloquea al barbero, vuelve a validar la disponibilidad y la exclusión de la base de datos es la segunda barrera, así que una reserva asistida y una en línea por el mismo espacio dejan exactamente una (RE-01). No hay cobro en línea: la reserva queda `confirmada` en la misma operación (RE-07), con la creación y la confirmación en su historial y el dueño que la registró como autor, y guarda el precio, la duración y el plazo de cancelación vigentes. Si el espacio ya no está disponible responde 409 `espacio-no-disponible` con hasta 3 `alternativas` del mismo día, barbero y servicio, y no queda ningún cliente asistido creado. Un servicio o un barbero inexistente, inactivo o de otra barbería responde 404 `no-encontrado`; un dato mal escrito, 422 `datos-invalidos` con el campo. Sin correo el cliente no recibe avisos ni recordatorios; con correo recibe la confirmación y los recordatorios como cualquier cliente. Solo el dueño: un colaborador o un cliente recibe 403 `prohibido` y quien no tiene rol en la barbería, 404 `no-encontrado`. La agenda y el detalle del dueño traen `asistida` y `cliente_telefono`; el colaborador ve el nombre pero no el teléfono (CO-04). Reprogramar, cancelar y cerrar la reserva asistida se hacen con las mismas acciones de cualquier reserva.
+         */
+        post: operations["reservations.reservations.store-assisted"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1206,6 +1518,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AceptacionDeInvitacion */
+        AceptacionDeInvitacion: {
+            /** @description El `token` del enlace que llegó por correo. */
+            token: string;
+            /** @description Nombre de la persona; obligatorio si el correo no tiene cuenta, se ignora si la tiene. */
+            nombre?: string | null;
+            /** @description Contraseña: al menos 8 caracteres, con mayúscula, minúscula, número y signo especial; obligatoria si el correo no tiene cuenta, se ignora si la tiene. */
+            contrasena?: string | null;
+        };
         /** AceptarOferta */
         AceptarOferta: {
             /** @description Verdadero para pagar con una sesión de un bono de la persona en esta barbería, sin depósito (RF-28): la reserva queda `confirmada` de inmediato. Por omisión es falso: la reserva sigue la modalidad de pago de la barbería. */
@@ -1300,6 +1621,21 @@ export interface components {
             /** @description `false` inactiva el servicio y `true` lo vuelve a activar; un servicio nunca se borra. */
             activo?: boolean;
         };
+        /** AlquilerDeLaBarberia */
+        AlquilerDeLaBarberia: {
+            /** @description Cuotas vencidas sin pagar; las que vencen más adelante no cuentan todavía. */
+            meses_pendientes: number;
+            /** @description Colones que liquida un pago ahora: la suma de las cuotas vencidas sin pagar. */
+            monto_pendiente: number;
+            /** @description Verdadero solo si hay meses pendientes: sin ellos no hay nada que pagar. */
+            puede_pagar: boolean;
+            /** @description Todas las cuotas, la de vencimiento más reciente primero. */
+            cuotas: components["schemas"]["CuotaDeAlquiler"][];
+            /** @description Pasarela con la que la plataforma cobra el alquiler: `onvo` o `paypal`. Es la de la plataforma, nunca la que la barbería eligió para sus reservas. Ejemplo: onvo. */
+            pasarela: string;
+            /** @description Métodos de pago que admite esa pasarela: `tarjeta` y `sinpe_movil` con ONVO, solo `tarjeta` con PayPal. Ejemplo: ["tarjeta","sinpe_movil"]. */
+            metodos_de_pago: string[];
+        };
         /** AnotarseEnFila */
         AnotarseEnFila: {
             /**
@@ -1317,6 +1653,16 @@ export interface components {
              * @description Identificador del barbero; nulo u omitido significa «cualquiera».
              */
             barbero?: string | null;
+        };
+        /** Ausencia */
+        Ausencia: {
+            id: string;
+            colaborador: string;
+            /** @description Inicio del bloqueo, fecha y hora ISO 8601 con el desfase de Costa Rica (-06:00). */
+            inicio: string;
+            /** @description Fin del bloqueo, que no se incluye: un bloqueo de días completos termina a la medianoche del día siguiente al último. */
+            fin: string;
+            motivo: string | null;
         };
         /** AutorizarCanal */
         AutorizarCanal: {
@@ -1340,8 +1686,49 @@ export interface components {
             ciudad: string;
             telefono: string;
             enlace: string;
-            /** @constant */
-            rol: "dueno";
+            dueno: {
+                correo: string;
+                cuenta_creada: boolean;
+                contrasena_temporal: string | null;
+            };
+        };
+        /** BarberiaDePlataforma */
+        BarberiaDePlataforma: {
+            /** @description Identificador de la barbería; sirve en `GET /plataforma/barberias/{inquilino}`. */
+            id: string;
+            nombre: string;
+            ciudad: string;
+            /** @description Enlace público de la barbería. */
+            enlace: string;
+            /** @description `activa` o `bloqueada`. */
+            estado: string;
+            /** @description Dueño de la barbería: si hubiera más de uno, el activo más antiguo. `null` solo si no tuviera ninguno. */
+            dueno: {
+                nombre: string;
+                correo: string;
+                telefono: string | null;
+            } | null;
+            /** @description Cuotas vencidas sin pagar; una que vence hoy todavía no cuenta. */
+            meses_pendientes: number;
+        };
+        /** BarberiaDePlataformaConCuotas */
+        BarberiaDePlataformaConCuotas: {
+            id: string;
+            nombre: string;
+            ciudad: string;
+            enlace: string;
+            /** @description `activa` o `bloqueada`. */
+            estado: string;
+            /** @description Dueño de la barbería: si hubiera más de uno, el activo más antiguo. `null` solo si no tuviera ninguno. */
+            dueno: {
+                nombre: string;
+                correo: string;
+                telefono: string | null;
+            } | null;
+            /** @description Cuotas vencidas sin pagar; una que vence hoy todavía no cuenta. */
+            meses_pendientes: number;
+            /** @description Cuotas del alquiler, la de vencimiento más reciente primero. */
+            cuotas: components["schemas"]["CuotaDeAlquiler"][];
         };
         /** BarberiaDelDirectorio */
         BarberiaDelDirectorio: {
@@ -1498,6 +1885,14 @@ export interface components {
             fecha: string;
             motivo: string | null;
         };
+        /** ClienteAsistido */
+        ClienteAsistido: {
+            id: string;
+            nombre: string;
+            telefono: string;
+            /** @description Nulo si no tiene correo: sin él no recibe avisos ni recordatorios. */
+            correo: string | null;
+        };
         /** Cobro */
         Cobro: {
             modalidad: string;
@@ -1535,6 +1930,11 @@ export interface components {
              * @enum {string|null}
              */
             tipo_identificacion?: "0" | "1" | "2" | "3" | "4" | "5" | "9" | null;
+        };
+        /** ConsultaDeInvitacion */
+        ConsultaDeInvitacion: {
+            /** @description El `token` del enlace que llegó por correo. */
+            token: string;
         };
         /** CorreccionDeCuenta */
         CorreccionDeCuenta: {
@@ -1617,6 +2017,31 @@ export interface components {
             acepta_terminos: string | null;
             acepta_privacidad: string | null;
         };
+        /** CuentaOperador */
+        CuentaOperador: {
+            id: string;
+            nombre: string;
+            correo: string;
+        };
+        /** CuotaDeAlquiler */
+        CuotaDeAlquiler: {
+            /**
+             * @description Día de vencimiento, `AAAA-MM-DD`.
+             * @example 2026-12-10
+             */
+            vence: string;
+            /**
+             * @description Monto de la cuota en colones.
+             * @example 25000
+             */
+            monto: number;
+            /**
+             * @description `pendiente` o `pagada`.
+             * @example pendiente
+             * @enum {string}
+             */
+            estado: "pagada" | "pendiente";
+        };
         /** DatosDeBarberia */
         DatosDeBarberia: {
             id: string;
@@ -1632,6 +2057,14 @@ export interface components {
                 facebook: string | null;
                 tiktok: string | null;
             };
+        };
+        /** DetalleDeInvitacion */
+        DetalleDeInvitacion: {
+            /** @description Nombre de la barbería que invita. */
+            barberia: string;
+            correo: string;
+            /** @description `true` si el correo ya tiene cuenta: solo hay que aceptar, sin nombre ni contraseña nuevos, y su contraseña no cambia. */
+            cuenta_existente: boolean;
         };
         /** Disponibilidad */
         Disponibilidad: {
@@ -1698,6 +2131,26 @@ export interface components {
             /** @description Dirección del banner, relativa al servidor (`/api/v1/archivos/...`), o `null` si no tiene. */
             banner: string | null;
         };
+        /** Invitacion */
+        Invitacion: {
+            id: string;
+            correo: string;
+            servicios: string[];
+            /** @description Instante en que se envió la invitación, en ISO 8601. */
+            enviada: string;
+            /** @description Instante en que el enlace deja de funcionar, en ISO 8601: siete días después de enviada. */
+            vence: string;
+        };
+        /** InvitarColaborador */
+        InvitarColaborador: {
+            /**
+             * Format: email
+             * @description Correo de la persona invitada; recibe el enlace para crear su contraseña.
+             */
+            correo: string;
+            /** @description Identificadores de los servicios de la barbería que ofrecerá; puede estar vacía. */
+            servicios: string[];
+        };
         /** LogoDeLaBarberia */
         LogoDeLaBarberia: {
             /**
@@ -1734,6 +2187,16 @@ export interface components {
              * @example 0192f0c4-7a10-7c3e-9d21-5b8e4f6a1c09
              */
             colaborador: string | null;
+            /**
+             * @description Si la plataforma bloqueó la barbería por falta de pago del alquiler (RF-58). Una barbería bloqueada sigue en la lista, con su rol, para que la persona la vea y pueda entrar a lo que le corresponde (RF-43, PL-09).
+             * @example false
+             */
+            bloqueada: boolean;
+            /**
+             * @description Solo para quien es cliente de una barbería bloqueada: `true` si tiene reservas, bonos pagados o filas activas en ella, y entonces el cliente web muestra el acceso a «Mis reservas»; `false` si no tiene ninguna. Es `null` cuando no aplica: la barbería no está bloqueada o el rol no es de cliente (PL-09).
+             * @example null
+             */
+            tiene_actividad: boolean | null;
         };
         /** MiCuenta */
         MiCuenta: {
@@ -1742,6 +2205,7 @@ export interface components {
             telefono: string | null;
             correo: string;
             contrasena_temporal: boolean;
+            operador_de_plataforma: boolean;
         };
         /** MovimientoDeBono */
         MovimientoDeBono: {
@@ -1781,6 +2245,25 @@ export interface components {
             estado: "pendiente" | "aceptada" | "rechazada" | "vencida";
             /** @description Identificador de la reserva que se creó al aceptar, o nulo si todavía no se aceptó. Si está `temporal`, se paga con `POST /reservas/{reserva}/pagos` antes de `vence_en`. */
             reserva: string | null;
+        };
+        /** PagarAlquiler */
+        PagarAlquiler: {
+            /**
+             * @description Medio de pago: `tarjeta` o `sinpe_movil`.
+             * @enum {string}
+             */
+            metodo: "tarjeta" | "sinpe_movil";
+            /** @description Obligatorio según la pasarela configurada para la barbería: identificador del método de pago que el navegador creó con la llave pública de la pasarela. Nunca el número de la tarjeta. */
+            token?: string | null;
+            /** @description Obligatorio según la pasarela configurada para la barbería: teléfono desde el que se hace la transferencia, por ejemplo `+50688888888`. */
+            telefono?: string | null;
+            /** @description Obligatorio según la pasarela configurada para la barbería: identificación de la persona, con los guiones de su tipo, por ejemplo `01-1393-1919`. */
+            identificacion?: string | null;
+            /**
+             * @description Obligatorio según la pasarela configurada para la barbería: tipo de identificación, como `"0"` o `0`: `0` nacional, `1` residente, `2` entidad estatal, `3` jurídica, `4` institución autónoma, `5` diplomático o `9` extranjero.
+             * @enum {string|null}
+             */
+            tipo_identificacion?: "0" | "1" | "2" | "3" | "4" | "5" | "9" | null;
         };
         /** PagarReserva */
         PagarReserva: {
@@ -1822,6 +2305,36 @@ export interface components {
             /** @description Verdadero si el pago se aprobó cuando la reserva ya no se podía confirmar (o el bono no se pudo activar) y hay que devolverlo (PA-07). */
             devolucion_pendiente: boolean;
             /** @description Solo al crear el pago: `redireccion` con la `url` a la que va el cliente a pagar o a verificar su tarjeta, o `instrucciones` con el `numero_destino` y el `monto` exacto de la transferencia SINPE Móvil. */
+            accion_siguiente: null | {
+                /** @constant */
+                tipo: "redireccion";
+                url: string;
+            } | {
+                /** @constant */
+                tipo: "instrucciones";
+                numero_destino: string;
+                monto: number | null;
+            };
+        };
+        /** PagoDeAlquiler */
+        PagoDeAlquiler: {
+            id: string;
+            /** @description Estado del pago: `pendiente`, `aprobado`, `rechazado`, `fallido` o `vencido` (siguió pendiente más de 30 minutos y se creó otro; si su aprobación llega tarde, igual paga las cuotas que sigan pendientes). Las cuotas se pagan y la barbería se desbloquea solo cuando queda `aprobado`, por el aviso verificado de la pasarela. */
+            estado: string;
+            /** @description Medio de pago: `tarjeta` o `sinpe_movil`. */
+            metodo: string;
+            /** @description Colones cobrados: la suma de las cuotas vencidas que liquida. */
+            monto: number;
+            /** @description Cuotas (meses) que liquida este pago, fijadas al crearlo. */
+            meses: number;
+            /**
+             * @description Motivo del rechazo o del fallo, siempre en español y con lo que el dueño puede hacer; nulo en los demás estados.
+             * @example El banco rechazó el pago. Pruebe con otra tarjeta o con otro método.
+             */
+            motivo: string | null;
+            /** @description Instante desde el que un pago `pendiente` deja de reutilizarse: si el dueño no completó el pago hasta entonces, pagar de nuevo crea otro. ISO 8601 con el desfase de Costa Rica (-06:00); nulo si el pago ya no está pendiente. Ejemplo: 2030-03-01T08:30:00-06:00. */
+            vence_el: string | null;
+            /** @description Solo al crear el pago: `redireccion` con la `url` a la que va el dueño a pagar o a verificar su tarjeta, o `instrucciones` con el `numero_destino` y el `monto` exacto de la transferencia SINPE Móvil. */
             accion_siguiente: null | {
                 /** @constant */
                 tipo: "redireccion";
@@ -1900,6 +2413,30 @@ export interface components {
             /** @description Hasta 3 espacios libres del mismo día y servicio, los de inicio más próximo al pedido, cuando el estado es `no_disponible` (RE-02). */
             alternativas: unknown[];
         };
+        /** RegistrarAusencia */
+        RegistrarAusencia: {
+            /**
+             * Format: uuid
+             * @description Identificador del colaborador cuya agenda se bloquea.
+             */
+            colaborador: string;
+            /**
+             * Format: date
+             * @description Primer día del bloqueo, AAAA-MM-DD, en hora de Costa Rica.
+             */
+            fecha_desde: string;
+            /**
+             * Format: date
+             * @description Último día del bloqueo, AAAA-MM-DD, incluido. Para un solo día, la misma fecha.
+             */
+            fecha_hasta: string;
+            /** @description Hora de inicio del primer día, HH:MM. Se envía junto con `hora_hasta` o no se envía: sin horas, el bloqueo cubre los días completos. */
+            hora_desde?: string | null;
+            /** @description Hora de fin del último día, HH:MM. Se envía junto con `hora_desde`. */
+            hora_hasta?: string | null;
+            /** @description Motivo opcional, por ejemplo vacaciones o incapacidad. */
+            motivo?: string | null;
+        };
         /** RegistrarCierre */
         RegistrarCierre: {
             /**
@@ -1909,11 +2446,46 @@ export interface components {
             fecha: string;
             motivo?: string | null;
         };
+        /** RegistrarReservaAsistida */
+        RegistrarReservaAsistida: {
+            /**
+             * Format: uuid
+             * @description Identificador del servicio activo de la barbería.
+             */
+            servicio: string;
+            /**
+             * Format: uuid
+             * @description Identificador del barbero, el de un espacio de la consulta de disponibilidad. Aquí es obligatorio: el dueño elige el espacio.
+             */
+            barbero: string;
+            /** @description Inicio del espacio, fecha y hora ISO 8601 con desfase, por ejemplo `2030-03-05T10:00:00-06:00`. */
+            inicio: string;
+            /**
+             * Format: uuid
+             * @description Identificador de un cliente asistido ya registrado en esta barbería (de `GET /clientes-asistidos`). Si va, se ignoran los datos de `cliente_*`.
+             */
+            cliente_asistido?: string | null;
+            /** @description Nombre del cliente nuevo. Obligatorio si no se manda `cliente_asistido`. */
+            cliente_nombre?: string | null;
+            /** @description Teléfono del cliente nuevo. Obligatorio si no se manda `cliente_asistido`. */
+            cliente_telefono?: string | null;
+            /**
+             * Format: email
+             * @description Correo del cliente nuevo, opcional. Sin correo el cliente no recibe avisos ni recordatorios (CL-06).
+             */
+            cliente_correo?: string | null;
+        };
         /** RegistroDeBarberia */
         RegistroDeBarberia: {
             nombre: string;
             ciudad: string;
             telefono: string;
+            dueno: {
+                nombre: string;
+                /** Format: email */
+                correo: string;
+                telefono: string;
+            };
         };
         /** RegistroDeCuenta */
         RegistroDeCuenta: {
@@ -1974,6 +2546,27 @@ export interface components {
             plazo_cancelacion_horas: number;
             /** @description Hora límite para pagar, mismo formato que `inicio`; nula si la reserva ya está confirmada. */
             expira_en: string | null;
+        };
+        /** ReservaAsistida */
+        ReservaAsistida: {
+            id: string;
+            servicio: string;
+            barbero: string;
+            /** @description Estado de la reserva; al crearla queda `confirmada` si la barbería no cobra y `temporal` si cobra. */
+            estado: string;
+            /** @description Inicio del servicio, fecha y hora ISO 8601 con el desfase de Costa Rica (-06:00). */
+            inicio: string;
+            /** @description Fin del servicio, sin la limpieza que le sigue; mismo formato que `inicio`. */
+            fin: string;
+            /** @description Colones con el IVA incluido, el precio vigente al reservar. */
+            precio: number;
+            duracion_minutos: number;
+            /** @description Horas antes del inicio hasta las cuales se cancela sin penalización, el plazo vigente al reservar. */
+            plazo_cancelacion_horas: number;
+            /** @description Hora límite para pagar, mismo formato que `inicio`; nula si la reserva ya está confirmada. */
+            expira_en: string | null;
+            /** @description Identificador del cliente asistido de la reserva, el encontrado o el recién registrado. */
+            cliente_asistido: string | null;
         };
         /** ReservaCancelada */
         ReservaCancelada: {
@@ -2060,6 +2653,10 @@ export interface components {
             expira_en: string | null;
             /** @description Nombre de la persona que reservó. */
             cliente_nombre: string;
+            /** @description Verdadero si el dueño la registró para una persona sin cuenta (RF-12). */
+            asistida: boolean;
+            /** @description Teléfono del cliente asistido; solo lo ve el dueño y es nulo en las reservas con cuenta y para el colaborador. */
+            cliente_telefono: string | null;
         };
         /** ReservaDeCliente */
         ReservaDeCliente: {
@@ -2114,6 +2711,10 @@ export interface components {
             expira_en: string | null;
             /** @description Nombre de la persona que reservó. */
             cliente_nombre: string;
+            /** @description Verdadero si el dueño la registró para una persona sin cuenta (RF-12). */
+            asistida: boolean;
+            /** @description Teléfono del cliente asistido; solo lo ve el dueño y es nulo en las reservas con cuenta y para el colaborador. */
+            cliente_telefono: string | null;
             /** @description Horas antes del inicio hasta las cuales se cancela sin penalización, el plazo vigente al reservar. */
             plazo_cancelacion_horas: number;
             /** @description Colones por cobrar en el local (PA-10): mientras no exista un depósito, el precio completo. */
@@ -2163,6 +2764,11 @@ export interface components {
                 sesion_bono: "se_reintegra" | "se_consume" | "ninguna";
             } | null;
         };
+        /** RestablecimientoDeContrasena */
+        RestablecimientoDeContrasena: {
+            token: string;
+            contrasena_nueva: string;
+        };
         /** Servicio */
         Servicio: {
             id: string;
@@ -2194,6 +2800,11 @@ export interface components {
             iva: number;
             /** @description Dirección de la imagen del servicio, relativa al servidor (`/api/v1/archivos/...`). Falta si el servicio no tiene imagen (SV-07). */
             imagen?: string | null;
+        };
+        /** SolicitudDeRestablecimiento */
+        SolicitudDeRestablecimiento: {
+            /** Format: email */
+            correo: string;
         };
         /** TokenDeAcceso */
         TokenDeAcceso: {
@@ -2254,6 +2865,59 @@ export interface components {
                 };
             };
         };
+        /** @description Barbería no disponible */
+        BarbershopBlocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": {
+                    /** Format: uri */
+                    type: string;
+                    title: string;
+                    status: number;
+                    detail: string;
+                    /** Format: uri */
+                    instance: string;
+                };
+            };
+        };
+        /** @description Barbería no disponible */
+        BarbershopBlockedByLink: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": {
+                    /** Format: uri */
+                    type: string;
+                    title: string;
+                    status: number;
+                    detail: string;
+                    /** Format: uri */
+                    instance: string;
+                    nombre: string;
+                    ciudad: string;
+                };
+            };
+        };
+        /** @description Conflicto */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": {
+                    /** Format: uri */
+                    type: string;
+                    title: string;
+                    status: number;
+                    detail: string;
+                    /** Format: uri */
+                    instance: string;
+                };
+            };
+        };
         /** @description Datos inválidos */
         InvalidData: {
             headers: {
@@ -2282,6 +2946,154 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "catalog.invitation-links.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsultaDeInvitacion"];
+            };
+        };
+        responses: {
+            /** @description `DetalleDeInvitacion` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DetalleDeInvitacion"];
+                    };
+                };
+            };
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "catalog.invitation-links.accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AceptacionDeInvitacion"];
+            };
+        };
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "catalog.rent.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `AlquilerDeLaBarberia` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AlquilerDeLaBarberia"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "payments.rent.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PagarAlquiler"];
+            };
+        };
+        responses: {
+            /** @description El pago pendiente que ya existía, sin cobrar otra vez. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PagoDeAlquiler"];
+                    };
+                };
+            };
+            /** @description El pago creado: su estado y lo que la persona hace para pagar (`accion_siguiente`). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PagoDeAlquiler"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "payments.rent.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+                pago_alquiler: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `PagoDeAlquiler` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PagoDeAlquiler"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
     "shared.files.show": {
         parameters: {
             query?: never;
@@ -2304,6 +3116,34 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    "catalog.barbershops.platform.index": {
+        parameters: {
+            query?: {
+                /** @description Solo las barberías en este estado: `activa` o `bloqueada`. Sin él, todas. */
+                estado?: "activa" | "bloqueada" | null;
+                /** @description Texto que debe contener el nombre de la barbería. No distingue mayúsculas ni tildes. */
+                buscar?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Array of `BarberiaDePlataforma` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BarberiaDePlataforma"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     "catalog.barbershops.store": {
@@ -2331,7 +3171,117 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["InvalidData"];
+        };
+    };
+    "catalog.barbershops.platform.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inquilino: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `BarberiaDePlataformaConCuotas` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BarberiaDePlataformaConCuotas"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "catalog.absences.index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Array of `Ausencia` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Ausencia"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "catalog.absences.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrarAusencia"];
+            };
+        };
+        responses: {
+            /** @description `Ausencia` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Ausencia"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "catalog.absences.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+                ausencia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "vouchers.on-sale.index": {
@@ -2372,6 +3322,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "vouchers.definitions.index": {
@@ -2398,6 +3349,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "vouchers.definitions.store": {
@@ -2428,6 +3380,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2456,6 +3409,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "vouchers.definitions.update": {
@@ -2487,6 +3441,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2514,6 +3469,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.closures.store": {
@@ -2544,6 +3500,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2568,6 +3525,37 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "reservations.assisted-clients.index": {
+        parameters: {
+            query?: {
+                /** @description Parte del nombre o del teléfono; sin ella trae los primeros por nombre. */
+                busqueda?: string | null;
+            };
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Array of `ClienteAsistido` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ClienteAsistido"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.payment-policy.show": {
@@ -2594,6 +3582,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.payment-policy.update": {
@@ -2624,6 +3613,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2651,6 +3641,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.collaborators.store": {
@@ -2681,6 +3672,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2708,6 +3700,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.collaborators.show": {
@@ -2735,6 +3728,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.collaborators.update": {
@@ -2766,6 +3760,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2798,6 +3793,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2830,6 +3826,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2873,6 +3870,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -2978,6 +3976,51 @@ export interface operations {
             422: components["responses"]["InvalidData"];
         };
     };
+    "identity.password-recovery.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SolicitudDeRestablecimiento"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "identity.password-recovery.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestablecimientoDeContrasena"];
+            };
+        };
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["InvalidData"];
+        };
+    };
     "identity.notice-preferences.show": {
         parameters: {
             query?: never;
@@ -3053,6 +4096,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.details.update": {
@@ -3083,6 +4127,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3153,6 +4198,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.show-by-link": {
@@ -3178,6 +4224,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlockedByLink"];
         };
     };
     "catalog.barbershops.features.show": {
@@ -3204,6 +4251,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.features.update": {
@@ -3234,6 +4282,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3284,6 +4333,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.opening-hours.store": {
@@ -3314,6 +4364,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3338,6 +4389,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.images.logo": {
@@ -3368,6 +4420,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3399,6 +4452,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3431,6 +4485,90 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "catalog.invitations.index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Array of `Invitacion` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Invitacion"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "catalog.invitations.store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitarColaborador"];
+            };
+        };
+        responses: {
+            /** @description `Invitacion` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Invitacion"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "catalog.invitations.destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+                invitacion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "waitlist.entries.store": {
@@ -3461,6 +4599,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3488,6 +4627,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "waitlist.entries.destroy": {
@@ -3511,6 +4651,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.barbershops.mine": {
@@ -3560,6 +4701,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "waitlist.offers.accept": {
@@ -3591,6 +4733,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3619,6 +4762,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "payments.payments.returned": {
@@ -3711,6 +4855,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3739,6 +4884,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "payments.payments.refund": {
@@ -3766,6 +4912,30 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+        };
+    };
+    "identity.platform.account.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `CuentaOperador` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CuentaOperador"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     "reservations.reservations.index": {
@@ -3809,6 +4979,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "reservations.reservations.store": {
@@ -3839,6 +5010,39 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
+            422: components["responses"]["InvalidData"];
+        };
+    };
+    "reservations.reservations.store-assisted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                barberia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrarReservaAsistida"];
+            };
+        };
+        responses: {
+            /** @description `ReservaAsistida` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ReservaAsistida"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3870,6 +5074,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -3912,6 +5117,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "reservations.reservations.show": {
@@ -3945,6 +5151,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "reservations.reservations.reschedule": {
@@ -3976,6 +5183,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -4004,6 +5212,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "reservations.reservations.close": {
@@ -4035,6 +5244,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -4073,6 +5283,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "vouchers.purchased.sold": {
@@ -4110,6 +5321,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.services.index": {
@@ -4136,6 +5348,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "catalog.services.store": {
@@ -4166,6 +5379,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -4198,6 +5412,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -4230,6 +5445,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
             422: components["responses"]["InvalidData"];
         };
     };
@@ -4256,6 +5472,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BarbershopBlocked"];
         };
     };
     "identity.tokens.store": {

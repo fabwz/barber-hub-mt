@@ -38,7 +38,7 @@ La prueba `every route of the router is in the registry or exempt` recorre las r
 
 1. Agregue la ruta al router con su `name`.
 2. En `src/__tests__/a11y/screens.ts`, agregue una entrada a `SCREENS` con el nombre de la ruta:
-   - `session`: `guest` (sin sesión), `client` (con sesión) u `owner` (con sesión y la API simulada responde que la persona es dueña de la barbería).
+   - `session`: `guest` (sin sesión), `client` (con sesión) `owner` (con sesión y la API simulada responde que la persona es dueña de la barbería) u `operator` (con sesión y la cuenta simulada es de un operador de plataforma, RF-55).
    - `prepare()`: instala la API simulada reutilizando los ayudantes de `src/__tests__/helpers/` y devuelve la dirección que se visita.
    - `knownAccount: false` solo si la pantalla depende de que el router lea la cuenta (contraseña temporal).
 3. Si la ruta no es una pantalla (solo redirige o solo existe en desarrollo), agréguela a `EXEMPT` con el motivo escrito.

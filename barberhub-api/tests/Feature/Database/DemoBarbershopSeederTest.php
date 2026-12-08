@@ -144,8 +144,8 @@ final class DemoBarbershopSeederTest extends TestCase
         $this->getJson('/api/v1/mis-barberias', ['Authorization' => 'Bearer '.$sofia->createToken('demo')->plainTextToken])
             ->assertOk()
             ->assertExactJson(['data' => [
-                ['id' => self::PURA_NAVAJA, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'colaborador', 'colaborador' => $this->profileOf($sofia, self::PURA_NAVAJA)],
-                ['id' => '0192f0c4-0000-7000-8000-00000000b002', 'nombre' => 'Fade Lab', 'enlace' => 'fade-lab', 'rol' => 'dueno', 'colaborador' => $this->profileOf($sofia, '0192f0c4-0000-7000-8000-00000000b002')],
+                ['id' => self::PURA_NAVAJA, 'nombre' => 'Barbería Pura Navaja', 'enlace' => 'pura-navaja', 'rol' => 'colaborador', 'colaborador' => $this->profileOf($sofia, self::PURA_NAVAJA), 'bloqueada' => false, 'tiene_actividad' => null],
+                ['id' => '0192f0c4-0000-7000-8000-00000000b002', 'nombre' => 'Fade Lab', 'enlace' => 'fade-lab', 'rol' => 'dueno', 'colaborador' => $this->profileOf($sofia, '0192f0c4-0000-7000-8000-00000000b002'), 'bloqueada' => false, 'tiene_actividad' => null],
             ]]);
     }
 

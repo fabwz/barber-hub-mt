@@ -8,6 +8,7 @@ import { networkError } from '@/api/errors'
 import BaseButton from '@/components/BaseButton.vue'
 import BookingSummary from '@/components/BookingSummary.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import InlineNotice from '@/components/InlineNotice.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import NoticeBanner from '@/components/NoticeBanner.vue'
 import RescheduleForm, { type RescheduledBooking } from '@/components/RescheduleForm.vue'
@@ -184,7 +185,10 @@ onMounted(() => void load())
     </header>
 
     <!-- Desktop: the same header of the shop as the other booking screens -->
-    <div v-if="shopStore.shop" class="hidden border-b border-line px-8 md:block">
+    <div
+      v-if="shopStore.shop && !shopStore.blocked"
+      class="hidden border-b border-line px-8 md:block"
+    >
       <ShopHeader
         class="border-b-0!"
         wide
@@ -315,12 +319,31 @@ onMounted(() => void load())
               Cambios y cancelación
             </h2>
 
+            <!-- The shop is blocked (PL-08): the reservation can be seen and cancelled, not changed or paid -->
+            <InlineNotice
+              v-if="shopStore.blocked"
+              title="Esta barbería no está disponible en este momento."
+            >
+              <span id="blocked-explanation"
+                >Puede ver y cancelar su reserva; reprogramarla o pagarla no está disponible.</span
+              >
+            </InlineNotice>
+
             <p v-if="!canPay && !canChange" class="text-fg-muted">
               Esta reserva ya no admite cambios ni cancelación.
             </p>
 
+            <BaseButton
+              v-if="canPay && shopStore.blocked"
+              size="large"
+              class="w-full md:w-70"
+              disabled
+              aria-describedby="blocked-explanation"
+            >
+              Continuar al pago
+            </BaseButton>
             <RouterLink
-              v-if="canPay"
+              v-else-if="canPay"
               :to="{ name: 'payment', params: { enlace, reserva: reservation.id } }"
               class="inline-flex min-h-12 w-full items-center justify-center rounded-pill border border-line-strong bg-elevated px-5 text-base font-medium text-fg no-underline transition-colors duration-150 ease-out hover:bg-btn-hover md:w-70"
             >
@@ -338,6 +361,8 @@ onMounted(() => void load())
                   variant="secondary"
                   size="large"
                   class="md:w-50"
+                  :disabled="shopStore.blocked"
+                  :aria-describedby="shopStore.blocked ? 'blocked-explanation' : undefined"
                   @click="startReschedule"
                 >
                   Reprogramar

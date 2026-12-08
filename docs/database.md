@@ -2,8 +2,6 @@
 
 BarberHub usa PostgreSQL 18 como único motor, en desarrollo, en pruebas y en producción. Este documento fija cómo se conecta la aplicación y cómo se crean y versionan los objetos de la base.
 
-> **Estado:** documento inicial (issue #26). Los roles, las bases, la migración de permisos y las pruebas de convenciones ya existen (#17 y #18). Lo marcado "(previsto, #N)" lo crea su issue y entonces se actualiza este archivo. Los nombres de políticas y tipos siguen la convención del proyecto de referencia.
-
 ## Versión
 
 La versión mínima es PostgreSQL 18. Una prueba falla si el servidor es anterior, porque el proyecto usa funciones que no existen antes de esa versión, como `uuidv7()`.
@@ -246,6 +244,58 @@ La expiración de una reserva temporal, el listener que ofrece un espacio libera
 
 `tests/Feature/Tenancy/BarbershopProcessScopeTest.php` prueba el alcance: dentro de él el contexto y las filas son las de la barbería de la tarea, fuera de él o tras un fallo el contexto no tiene ninguna.
 
+### Procesos sin sesión: aceptar una invitación (#100)
+
+Aceptar la invitación de un colaborador (RF-06) es una ruta pública, `POST /api/v1/invitaciones/aceptacion` (y la consulta previa, `.../consulta`): quien la llama todavía no tiene cuenta ni sesión, y la URL no lleva `{barberia}`. La barbería la dice el propio enlace, con la misma técnica de los avisos de las pasarelas, sin abrir ni debilitar ninguna política y sin un rol privilegiado:
+
+1. **Encontrar la barbería.** `DatabaseInvitationLocator` llama a la función `locate_invitation_of_link(hash)`: de solo lectura, `SECURITY DEFINER`, con `search_path = pg_catalog, public` fijo, que solo responde el `barbershop_id` y que solo puede ejecutar el rol de la aplicación (se revoca de `PUBLIC`). Como `invitations` fuerza su política incluso para el dueño de la tabla, la función recorre las barberías, fija la de cada una con `set_config(..., true)`, busca el hash y, al terminar, restaura el valor que tenía la conexión. El enlace lleva un token de 256 bits y la función recibe su hash, así que no se puede adivinar ni enumerar. Advertencia: la función es la única lectura entre barberías de `invitations`; cualquier cambio que devuelva más que el identificador, acepte búsquedas parciales o amplíe quién la ejecuta abre datos de otras barberías y exige revisión.
+2. **Fijar la barbería.** `ProcessBarbershopScope` (puerto `BarbershopScope` del módulo) usa `BarbershopProcessScope` de `Shared`, el mismo de las tareas en cola: deja la barbería en los atributos de la solicitud y ejecuta el resto en `BarbershopTransaction`. A partir de ahí repositorios y políticas actúan como siempre: la cuenta, el rol y el perfil se crean en esa barbería y en ninguna otra. La barbería sale del enlace, nunca del cuerpo, de la consulta ni de un encabezado.
+3. **Gastar el enlace dentro de esa transacción.** `consume` hace `UPDATE ... SET used_at ... WHERE token_hash = ? AND used_at IS NULL AND expires_at > ahora RETURNING` en una sola sentencia, así que dos solicitudes con el mismo enlace no pueden ganar las dos; si algo falla después (contraseña débil, un rol ya asignado), la transacción deshace también el uso.
+
+`tests/Feature/Tenancy/PublicRoutesTest.php` prueba las rutas y `tests/Feature/Catalog/Invitations/CollaboratorInvitationTest.php` la función (encuentra la barbería desde cualquier contexto y restaura el de la conexión) y el aislamiento entre barberías.
+
+### Procesos sin sesión: la generación diaria de las cuotas del alquiler (#295)
+
+`php artisan rent:generate-installments` recorre todas las barberías sin sesión, sin petición y sin que nadie abra una pantalla (RF-57). La decisión 20 pedía el «rol de mantenimiento» porque `barbershops` no tiene política de fila; **al construirlo resultó que no hace falta un tercer rol de base de datos**, y el mecanismo es el que ya existe:
+
+1. **Listar las barberías.** `DatabaseRegisteredBarbershops` lee `barbershops` (sin política de fila, ver «Excepciones») con el rol de la aplicación: solo `id` y `created_at`, que es el día del mes en que vence cada cuota. Es la única lectura entre barberías del módulo.
+2. **Fijar la barbería de cada una.** `ProcessBarbershopScope` (puerto `BarbershopScope` del módulo) usa `BarbershopProcessScope`, el mismo de las tareas en cola: fija la barbería en `app.barbershop_id` y abre su transacción. `rent_installments` conserva su política forzada y la tarea solo alcanza las filas de la barbería que está procesando; la barbería sale de la lista, nunca de una petición.
+3. **Una transacción por barbería.** Si una falla, las demás se procesan igual; el comando lo informa y termina con código de error.
+
+Leer **tablas con política de fila** a través de todas las barberías (contar las cuotas vencidas de todas para el listado del operador, RF-56) no se resuelve con esto: se resolvió en el #302 con funciones `SECURITY DEFINER` de solo lectura (ver «Lecturas del operador de plataforma: las barberías y su alquiler (#302)»).
+
+La programación diaria (00:05, hora de Costa Rica) está declarada en `RentInstallmentsServiceProvider`. En producción solo corre cuando exista el planificador (#117); mientras tanto se ejecuta a mano y es idempotente.
+
+### Procesos sin sesión: el bloqueo diario por alquiler vencido (#296)
+
+`php artisan rent:block-overdue-barbershops` (RF-58) usa **exactamente el mecanismo de la generación de cuotas**, sin tercer rol de base de datos: lista las barberías con el rol de la aplicación (`DatabaseRegisteredBarbershops`, de `barbershops`, que no tiene política de fila) y procesa cada una dentro de `BarbershopProcessScope`, en su propia transacción. Dentro de ella cuenta los meses pendientes con `CountPendingRentMonths` (que lee `rent_installments` bajo su política forzada, así que solo alcanza esa barbería) y, si hay al menos uno, escribe `barbershops.blocked_at` y la entrada del registro técnico juntos.
+
+- **El estado vive en `barbershops`, sin política de fila.** Escribir `blocked_at` no necesita fijar nada más que la barbería que se procesa. `DatabaseBarbershopBlockState` toma primero la fila con `SELECT ... FOR UPDATE` y escribe con un `UPDATE` condicional (`WHERE blocked_at IS NULL` para bloquear, `IS NOT NULL` para desbloquear): bloquear una barbería ya bloqueada no cambia ninguna fila y, por eso, no deja una segunda entrada.
+- **Bloqueo contra pago.** El bloqueo y el desbloqueo toman el mismo candado de la fila de la barbería **antes** de contar los meses pendientes, y el desbloqueo vuelve a contarlos con el candado tomado. Así, si el pago del alquiler (RF-59) y la tarea diaria coinciden, se turnan y cada uno cuenta después de que el otro terminó: nunca queda bloqueada una barbería sin deuda.
+- **Programación.** 00:10 de Costa Rica, cinco minutos después de la generación de cuotas (00:05), en `RentInstallmentsServiceProvider`. En producción solo corre cuando exista el planificador (#117).
+- **Registro técnico sin sesión.** `audit_log.actor_user_id` admite nulos desde este issue: la entrada del bloqueo y la del desbloqueo llevan al sistema como autor (ver `audit_log` en [data-model.md](data-model.md)).
+
+### Procesos sin sesión: el aviso del pago del alquiler (#307)
+
+El aviso de la pasarela de un pago de alquiler llega por las mismas direcciones de los avisos (`/pagos/avisos/onvo` y `/pagos/avisos/paypal`), sin sesión ni barbería, y se resuelve con **el mismo mecanismo de los avisos de pagos** (ver arriba), sin tercer rol y sin tocar ninguna política:
+
+1. **Encontrar el pago.** `ProcessGatewayNotice` busca primero en `payments` con `locate_payment_of_notice`; si no hay, `ProcessRentGatewayNotice` busca en `rent_payments` con `locate_rent_payment_of_notice(proveedor, referencia)`, que sigue la misma receta (solo lectura, `SECURITY DEFINER`, `search_path = pg_catalog, public` fijo, fija cada barbería con `set_config(..., true)` y la restaura, responde solo `(barbershop_id, rent_payment_id)`, `EXECUTE` solo para el rol de la aplicación). La referencia de un cobro la da la pasarela y es única, así que el aviso de un cobro de alquiler y el de una reserva nunca se confunden: cada uno solo aparece en su tabla.
+2. **Fijar la barbería.** El mismo `RequestBarbershopScope`: una transacción con la barbería encontrada, bajo las políticas de siempre.
+3. **Candados.** Se bloquea la fila del pago de alquiler, se registra el evento en `webhook_events` (la llave `(gateway, event_id)` convierte la repetición en una operación sin efecto; su `payment_id` guarda aquí el identificador del pago de alquiler) y, si la pasarela confirma el pago, `SettleRentInstallments` toma el candado de la fila de `barbershops` (`SELECT ... FOR UPDATE`, **el mismo que toma la tarea diaria de bloqueo**), marca las cuotas pagadas y llama a `UnblockBarbershopWithoutPendingRent`, que vuelve a contar los meses pendientes con el candado tomado. Todo en una sola transacción: o quedan pagadas las cuotas y desbloqueada la barbería, o ninguna de las dos cosas. Si la tarea de bloqueo gana el candado, el aviso espera, ve la barbería bloqueada y la desbloquea; si el aviso gana, la tarea cuenta 0 meses pendientes y no bloquea. `RentPaymentVersusBlockRaceTest` lo prueba con procesos y conexiones paralelas reales.
+
+`tests/Feature/Payments/Rent/RentPaymentsSchemaTest.php` prueba las tablas y la función.
+
+### Lecturas del operador de plataforma: las barberías y su alquiler (#302)
+
+El operador no tiene barbería en contexto, pero RF-56 le pide ver todas las barberías, su dueño y sus meses pendientes. `barbershops`, `users` y `memberships` no tienen política de fila; `rent_installments` sí, forzada incluso para su dueño, y el rol de la aplicación no tiene `BYPASSRLS`. **No se cambió ninguna política ni se creó un rol**: se agregaron dos funciones de solo lectura (decisión en [ADR 0018](adr/0018-operator-reads-barbershops-through-read-only-functions.md)), con la migración `create_platform_read_functions`:
+
+| Función | Devuelve | Cómo lee |
+| --- | --- | --- |
+| `list_barbershops_for_platform(barbershop uuid, status varchar, search varchar)` | `id`, `name`, `city`, `public_link`, `blocked`, `owner_name`, `owner_email`, `owner_phone`, por nombre | Una sentencia `sql` estable sobre `barbershops`, `memberships` y `users` (sin política de fila). Con `barbershop` nulo, todas. `status` es `active`, `blocked` o nulo; `search` busca en el nombre sin tildes ni mayúsculas. Del dueño elige el activo más antiguo (UP-05). **No lee el teléfono de la barbería** |
+| `list_rent_installments_for_platform(barbershop uuid, unpaid_only boolean)` | `id`, `barbershop_id`, `amount`, `due_on`, `status` | `plpgsql`: recorre las barberías (todas o una), fija cada una con `set_config(..., true)` y lee sus cuotas, como `locate_invitation_of_link`; al terminar restaura el valor que tenía la conexión |
+
+Las dos son `SECURITY DEFINER`, con `SET search_path = pg_catalog, pg_temp` y las tablas con `public.` explícito; `REVOKE ALL ... FROM PUBLIC` y `GRANT EXECUTE` solo al rol de la aplicación. La aplicación las llama una vez por lectura (`DatabasePlatformBarbershopReader` y, en `RentInstallments`, `DatabasePlatformRentReader`): el listado cuesta dos llamadas y el detalle dos, sin importar cuántas barberías haya. El contexto no se filtra: solo la de cuotas toca `app.barbershop_id`, con `set_config(..., true)` (local a la transacción), y restaura el valor previo al terminar; si falla, el cambio local se deshace con la transacción (probado con y sin contexto previo y con un fallo a medias; ver el ADR 0018). Advertencia: son lecturas entre barberías; cualquier cambio que devuelva más columnas, acepte otros filtros o amplíe quién las ejecuta abre datos de otras barberías y exige revisión. `PlatformBarbershopsTest` fija las columnas exactas, el `search_path`, la volatilidad y los permisos, y prueba que la política de `rent_installments` sigue igual para el dueño de una barbería y que la conexión conserva su barbería.
+
 ## Pendientes
 
-1. **Tareas programadas que recorren todas las barberías.** Un barrido que atrape una tarea perdida de la cola (una expiración, una oferta o un recordatorio) recorre todas las barberías: no tiene persona ni barbería en la ruta ni una tarea que la traiga en su carga. Para él sigue pendiente decidir si hace falta un tercer rol de base de datos, de mantenimiento. **Los recordatorios (#95) no lo necesitan**: cada uno es una tarea con retraso que lleva su barbería, como las de arriba, y por eso el sistema no tiene hoy ese barrido y **una tarea perdida de la cola (la tabla `jobs` borrada, por ejemplo) hace que su recordatorio no salga**. Es un límite conocido y aceptado; ver «Avisos por correo y recordatorios» en [architecture.md](architecture.md).
+1. **Tareas programadas que recorren todas las barberías.** Un barrido que atrape una tarea perdida de la cola (una expiración, una oferta o un recordatorio) recorre todas las barberías: no tiene persona ni barbería en la ruta ni una tarea que la traiga en su carga. Para él sigue pendiente decidir si hace falta un tercer rol de base de datos, de mantenimiento. **Los recordatorios (#95) no lo necesitan**: cada uno es una tarea con retraso que lleva su barbería, como las de arriba, y por eso el sistema no tiene hoy ese barrido y **una tarea perdida de la cola (la tabla `jobs` borrada, por ejemplo) hace que su recordatorio no salga**. Es un límite conocido y aceptado; ver «Avisos por correo y recordatorios» en [architecture.md](architecture.md). **Las cuotas del alquiler (#295) tampoco lo necesitan**: recorren las barberías porque `barbershops` no tiene política de fila (ver «Procesos sin sesión: la generación diaria de las cuotas del alquiler (#295)»).

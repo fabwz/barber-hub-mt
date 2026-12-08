@@ -34,7 +34,7 @@ final readonly class SettlePayment
             PaymentStatus::Approved => $this->approve($payment, $now, $captureId),
             PaymentStatus::Rejected => $payment->reject($reason, $now),
             PaymentStatus::Failed => $payment->fail($reason, $now),
-            PaymentStatus::Pending, PaymentStatus::Refunded => null,
+            PaymentStatus::Pending, PaymentStatus::Refunded, PaymentStatus::Expired => null,
         };
 
         $this->payments->save($payment);

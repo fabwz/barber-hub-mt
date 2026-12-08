@@ -4,8 +4,11 @@ import type { Router } from 'vue-router'
 
 import { api, setTemporaryPasswordHandler, setTokenProvider, setUnauthorizedHandler } from '@/api'
 import { useAccountStore } from '@/stores/account'
+import { connectBlockedShops } from '@/router/blocked'
 import { pendingNavigation } from '@/router/guard'
 import { useActiveShopStore } from '@/stores/activeShop'
+import { useServiceAdminStore } from '@/stores/services'
+import { useTeamStore } from '@/stores/team'
 
 /** The token lives in sessionStorage (never localStorage) under this key. */
 export const SESSION_STORAGE_KEY = 'barberhub.session'
@@ -106,6 +109,9 @@ export const useSessionStore = defineStore('session', () => {
     // The chosen shop and the account data belong to the person who is leaving (also on a 401).
     useActiveShopStore().clear()
     useAccountStore().clear()
+    // Lists kept on screen between visits belong to that session too (never shown to the next person).
+    useTeamStore().clear()
+    useServiceAdminStore().clear()
   }
 
   /** The email is the login: after the person corrects it, the menu shows the new one. */
@@ -156,6 +162,8 @@ export function connectSession(router: Router): void {
       query: { redirect: target?.fullPath ?? current.fullPath },
     })
   })
+  // A 409 `barberia-bloqueada` (RF-59): each role goes to the screen that explains the block.
+  connectBlockedShops(router)
   // A 403 `contrasena-temporal` (UP-04): the only thing left to do is the mandatory change.
   setTemporaryPasswordHandler(() => {
     useAccountStore().markTemporary()

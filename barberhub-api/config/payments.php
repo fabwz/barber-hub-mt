@@ -13,6 +13,13 @@ return [
     'default_gateway' => env('PAYMENTS_DEFAULT_GATEWAY', 'onvo'),
 
     /*
+    | Provider the platform charges the monthly rent with (RF-59): "onvo" or "paypal". It is one for the whole platform and does not depend on the
+    | barbershop; it uses the same adapters and credentials as below, always in test mode (PA-09). The gateways of the reservations are the ones
+    | each barbershop chose.
+    */
+    'rent_gateway' => env('RENT_PAYMENT_GATEWAY', 'onvo'),
+
+    /*
     | Adapter of each provider, by the value of PaymentProvider. The adapters arrive with their own issues (ONVO Pay, PayPal)
     | and register themselves here; a provider without an adapter fails with PaymentGatewayNotConfiguredException.
     */

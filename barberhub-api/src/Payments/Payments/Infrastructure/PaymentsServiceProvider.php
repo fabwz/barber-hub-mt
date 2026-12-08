@@ -15,16 +15,21 @@ use Src\Payments\Payments\Application\Contracts\BarbershopChargePolicy;
 use Src\Payments\Payments\Application\Contracts\BarbershopPaymentProvider;
 use Src\Payments\Payments\Application\Contracts\BarbershopScope;
 use Src\Payments\Payments\Application\Contracts\GatewayNoticeVerifiers;
+use Src\Payments\Payments\Application\Contracts\PayableRent;
 use Src\Payments\Payments\Application\Contracts\PayableReservations;
 use Src\Payments\Payments\Application\Contracts\PayableVouchers;
 use Src\Payments\Payments\Application\Contracts\PayerAccounts;
 use Src\Payments\Payments\Application\Contracts\PaymentGatewayRegistry;
 use Src\Payments\Payments\Application\Contracts\PaymentLocator;
 use Src\Payments\Payments\Application\Contracts\ProcessedNotices;
+use Src\Payments\Payments\Application\Contracts\RentPaymentLocator;
+use Src\Payments\Payments\Application\Contracts\RentSettlement;
 use Src\Payments\Payments\Application\Contracts\ReservationConfirmation;
 use Src\Payments\Payments\Application\Contracts\VoucherActivation;
 use Src\Payments\Payments\Application\PaymentGatewayResolver;
+use Src\Payments\Payments\Application\RentGatewayResolver;
 use Src\Payments\Payments\Domain\Contracts\PaymentRepository;
+use Src\Payments\Payments\Domain\Contracts\RentPaymentRepository;
 use Src\Payments\Payments\Domain\ValueObjects\PaymentProvider;
 use Src\Payments\Payments\Infrastructure\Accounts\UsersPayerAccounts;
 use Src\Payments\Payments\Infrastructure\Barbershops\BarbershopsBarbershopChargePolicy;
@@ -35,10 +40,14 @@ use Src\Payments\Payments\Infrastructure\Gateways\PayPalGateway;
 use Src\Payments\Payments\Infrastructure\Notices\ConfiguredNoticeVerifiers;
 use Src\Payments\Payments\Infrastructure\Notices\DatabasePaymentLocator;
 use Src\Payments\Payments\Infrastructure\Notices\DatabaseProcessedNotices;
+use Src\Payments\Payments\Infrastructure\Notices\DatabaseRentPaymentLocator;
 use Src\Payments\Payments\Infrastructure\Notices\OnvoNoticeVerifier;
 use Src\Payments\Payments\Infrastructure\Notices\PayPalNoticeVerifier;
 use Src\Payments\Payments\Infrastructure\Notices\RequestBarbershopScope;
 use Src\Payments\Payments\Infrastructure\Persistence\Repositories\EloquentPaymentRepository;
+use Src\Payments\Payments\Infrastructure\Persistence\Repositories\EloquentRentPaymentRepository;
+use Src\Payments\Payments\Infrastructure\Rent\RentInstallmentsPayableRent;
+use Src\Payments\Payments\Infrastructure\Rent\RentInstallmentsRentSettlement;
 use Src\Payments\Payments\Infrastructure\Reservations\ReservationsPayableReservations;
 use Src\Payments\Payments\Infrastructure\Reservations\ReservationsReservationConfirmation;
 use Src\Payments\Payments\Infrastructure\Vouchers\VouchersPayableVouchers;
@@ -54,6 +63,10 @@ final class PaymentsServiceProvider extends ServiceProvider
      */
     public array $bindings = [
         PaymentRepository::class => EloquentPaymentRepository::class,
+        RentPaymentRepository::class => EloquentRentPaymentRepository::class,
+        PayableRent::class => RentInstallmentsPayableRent::class,
+        RentSettlement::class => RentInstallmentsRentSettlement::class,
+        RentPaymentLocator::class => DatabaseRentPaymentLocator::class,
         BarbershopPaymentProvider::class => BarbershopsBarbershopPaymentProvider::class,
         BarbershopChargePolicy::class => BarbershopsBarbershopChargePolicy::class,
         PaymentGatewayRegistry::class => ConfiguredPaymentGatewayRegistry::class,
@@ -67,7 +80,7 @@ final class PaymentsServiceProvider extends ServiceProvider
         BarbershopScope::class => RequestBarbershopScope::class,
     ];
 
-    /** Bind the adapters of ONVO Pay and PayPal with their configuration and the resolver with the default provider of config/payments.php (PAYMENTS_DEFAULT_GATEWAY). */
+    /** Bind the adapters of ONVO Pay and PayPal with their configuration, the resolver with the default provider of config/payments.php (PAYMENTS_DEFAULT_GATEWAY) and the one of the rent with the provider of the platform (RENT_PAYMENT_GATEWAY). */
     public function register(): void
     {
         $this->app->bind(OnvoGateway::class, fn (Application $app): OnvoGateway => new OnvoGateway(
@@ -98,6 +111,12 @@ final class PaymentsServiceProvider extends ServiceProvider
             $app->make(BarbershopPaymentProvider::class),
             $app->make(PaymentGatewayRegistry::class),
             PaymentProvider::from((string) config('payments.default_gateway')),
+        ));
+
+        // The rent is charged with one gateway for the whole platform (RF-59), set in the configuration; the barbershops keep their own for the reservations.
+        $this->app->bind(RentGatewayResolver::class, fn (Application $app): RentGatewayResolver => new RentGatewayResolver(
+            $app->make(PaymentGatewayRegistry::class),
+            PaymentProvider::from((string) config('payments.rent_gateway')),
         ));
     }
 

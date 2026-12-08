@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Support\Tenancy;
 
+use Src\Shared\Domain\ValueObjects\BlockedAccess;
+
 /**
  * What a route of the application is meant to demand, written down by hand so that a new route cannot be protected (or left
  * open) by accident: the guard test compares it with the middleware the route really has (RF-42, UP-02).
@@ -32,11 +34,18 @@ final readonly class RouteRule
     public const string PLATFORM = 'platform';
 
     /**
+     * A route of the platform operator (RF-55, PL-01): under `plataforma`, with no `{barberia}`. It needs a session and the platform operator
+     * middleware; no role of a barbershop opens it. The operator has no membership, so the barbershop middleware must not be on it.
+     */
+    public const string OPERATOR = 'operator';
+
+    /**
      * @param  list<string>  $roles  The roles allowed; empty for public and authenticated routes.
      * @param  string  $note  Why it is public, or which resource must belong to whom.
      * @param  bool  $scoped  Public route that sets the barbershop of the URL ("barbershop:public").
      * @param  bool  $conditional  A route the framework or a package registers only in some environments.
      * @param  string|null  $outcomes  Profile of expected answers per actor (AccessMatrix::OUTCOMES); null for public routes.
+     * @param  BlockedAccess|null  $blocked  What the route lets through while its barbershop is blocked for unpaid rent (RF-59); every route with `{barberia}` must declare it.
      */
     private function __construct(
         public string $kind,
@@ -45,7 +54,14 @@ final readonly class RouteRule
         public bool $scoped = false,
         public bool $conditional = false,
         public ?string $outcomes = null,
+        public ?BlockedAccess $blocked = null,
     ) {}
+
+    /** The same rule, declaring what the route lets through while its barbershop is blocked (RF-59, PL-08, PL-09). */
+    public function whenBlocked(BlockedAccess $access): self
+    {
+        return new self($this->kind, $this->roles, $this->note, $this->scoped, $this->conditional, $this->outcomes, $access);
+    }
 
     public static function public(string $reason, bool $scoped = false, bool $conditional = false): self
     {
@@ -56,6 +72,12 @@ final readonly class RouteRule
     public static function platform(string $note): self
     {
         return new self(self::PLATFORM, [], $note);
+    }
+
+    /** A route only the platform operator may call: any role of a barbershop gets 403. */
+    public static function operator(string $note): self
+    {
+        return new self(self::OPERATOR, [], $note, outcomes: AccessMatrix::OPERATOR_ONLY);
     }
 
     public static function authenticated(string $note): self

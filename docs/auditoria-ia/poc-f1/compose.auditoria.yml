@@ -1,0 +1,17 @@
+# Archivo adicional SIN rastrear: pone la API contra un proveedor de IA falso. No modifica el compose del repo.
+# Uso (desde la raíz del repo):  docker compose -f docker-compose.yml -f ../auditoria-ia/compose.auditoria.yml up -d
+services:
+  fake-gemini:
+    image: proyecto-webii-api          # misma imagen que la API (trae PHP); no se descarga nada
+    entrypoint: ["php"]
+    command: ["-S", "0.0.0.0:9000", "/fake/fake_gemini.php"]
+    environment:
+      PHP_CLI_SERVER_WORKERS: "12"     # de sobra, para que el falso nunca sea el cuello de botella
+    volumes:
+      - ../auditoria-ia:/fake:ro
+  api:
+    environment:
+      GEMINI_BASE_URL: http://fake-gemini:9000
+      GEMINI_API_KEY: clave-falsa-poc
+    depends_on:
+      - fake-gemini

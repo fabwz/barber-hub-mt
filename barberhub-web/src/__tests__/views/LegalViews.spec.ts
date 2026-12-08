@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import PrivacyView from '@/views/PrivacyView.vue'
 import TermsView from '@/views/TermsView.vue'
@@ -48,14 +48,14 @@ describe.each([
     ).toBe(true)
   })
 
-  it('Volver goes back when there is history and to «/» on a direct visit', async () => {
+  it('Volver goes back when there is history and to the sign-in page on a direct visit', async () => {
     const { wrapper, router } = await mountView(view, path)
 
     await wrapper.get('header button').trigger('click')
     await new Promise((resolve) => setTimeout(resolve))
 
     expect(wrapper.get('header button').text()).toBe('Volver')
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ingresar'))
   })
 })
 

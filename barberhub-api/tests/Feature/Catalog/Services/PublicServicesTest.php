@@ -103,7 +103,7 @@ final class PublicServicesTest extends TestCase
         $route = app('router')->getRoutes()->getByName('catalog.services.public.index');
 
         $this->assertNotNull($route);
-        $this->assertContains('barbershop:public', $route->gatherMiddleware());
+        $this->assertContains('barbershop:public,closed', $route->gatherMiddleware());
         $this->assertSame([], array_values(array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'auth'))));
         $this->assertContains('GET api/v1/barberias/{barberia}/servicios', TenantResources::PUBLIC_ROUTES);
     }

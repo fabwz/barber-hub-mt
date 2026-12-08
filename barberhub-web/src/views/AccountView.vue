@@ -3,15 +3,22 @@ import { computed, onMounted } from 'vue'
 
 import AccountNav, { type AccountSection } from '@/components/AccountNav.vue'
 import ClientNavbar from '@/components/ClientNavbar.vue'
+import PlatformNavbar from '@/components/PlatformNavbar.vue'
 import StaffNavbar from '@/components/StaffNavbar.vue'
+import { useAccountStore } from '@/stores/account'
 import { useActiveShopStore } from '@/stores/activeShop'
 
 // The bar depends on one rule: with an active shop (owner or collaborator, confirmed by
 // `GET /mis-barberias`) «Mi cuenta» wears the staff bar; without one, the customer bar. A reload
 // only knows the stored id, so the list is read only when there is one (a customer asks nothing).
 const shops = useActiveShopStore()
+// The platform operator (RF-55) has a bar of their own and, with no reservations, no reminders either.
+const account = useAccountStore()
+const isOperator = computed(() => account.platformOperator === true)
 onMounted(() => {
-  if (shops.status === 'idle' && shops.activeId !== null) void shops.loadStaffShops()
+  if (!isOperator.value && shops.status === 'idle' && shops.activeId !== null) {
+    void shops.loadStaffShops()
+  }
 })
 
 // «Mi cuenta» (RF-45, RF-40): common to customer, collaborator and owner. One route per section.
@@ -21,6 +28,7 @@ onMounted(() => {
 // screen exists: no link to a screen that is not there.
 const isCustomer = computed(
   () =>
+    !isOperator.value &&
     shops.active === null &&
     !(shops.activeId !== null && (shops.status === 'idle' || shops.status === 'loading')),
 )
@@ -35,7 +43,8 @@ const sections = computed<AccountSection[]>(() => [
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <StaffNavbar v-if="shops.active" />
+    <PlatformNavbar v-if="isOperator" />
+    <StaffNavbar v-else-if="shops.active" />
     <ClientNavbar v-else />
     <main class="px-5 pt-6 pb-12 md:px-8 md:pt-8">
       <div

@@ -7,7 +7,7 @@ use Src\Catalog\Collaborators\Infrastructure\Http\Controllers\CollaboratorContro
 
 // Administration: only the owner of the barbershop. A collaborator reads their own agenda through another route (#58).
 Route::prefix('barberias/{barberia}/administracion/colaboradores')
-    ->middleware(['auth:sanctum', 'barbershop', 'role:owner'])
+    ->middleware(['auth:sanctum', 'barbershop:member,closed', 'role:owner'])
     ->name('catalog.collaborators.')
     ->controller(CollaboratorController::class)
     ->whereUuid(['barberia', 'colaborador'])

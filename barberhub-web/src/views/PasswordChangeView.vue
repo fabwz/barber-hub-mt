@@ -19,7 +19,7 @@ const changed = ref(false)
 const continuing = ref(false)
 const signingOut = ref(false)
 
-/** Goes where the person would have gone after signing in: the shop selector for staff, «/» for the rest. */
+/** Goes where the person would have gone after signing in: the shop selector for staff, the directory for the rest. */
 async function proceed(): Promise<void> {
   if (continuing.value) return
   continuing.value = true
@@ -35,7 +35,7 @@ async function logout(): Promise<void> {
   signingOut.value = true
   try {
     await session.logout()
-    await router.replace('/')
+    await router.replace({ name: 'login' })
   } finally {
     signingOut.value = false
   }

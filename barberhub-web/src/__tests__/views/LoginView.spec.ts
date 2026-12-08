@@ -34,8 +34,16 @@ describe('LoginView', () => {
     expect(password.attributes('autocomplete')).toBe('current-password')
     expect(wrapper.text()).toContain('Correo electrónico')
     expect(wrapper.text()).toContain('Contraseña')
-    expect(wrapper.text()).not.toMatch(/olvid|recuperar|mostrar/i)
+    expect(wrapper.text()).not.toMatch(/recuperar|mostrar/i)
     expect(wrapper.get('img').attributes('alt')).toBe('BarberHub')
+  })
+
+  it('links to «Olvidé mi contraseña» (RF-41)', async () => {
+    const { wrapper } = await mountView(LoginView, '/ingresar')
+    const link = wrapper.get('a[href="/olvide-mi-contrasena"]')
+
+    expect(link.text()).toBe('¿Olvidó su contraseña?')
+    expect(link.classes()).toContain('min-h-11')
   })
 
   it('shows and hides the password with the eye button', async () => {
@@ -85,16 +93,16 @@ describe('LoginView', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/negocios'))
   })
 
-  it('without a redirect, a customer with no staff shop goes to «/»', async () => {
+  it('without a redirect, a customer with no staff shop goes to the directory', async () => {
     mockFetch(staffHandler([CLIENT_SHOP]))
     const { wrapper, router } = await mountView(LoginView, '/ingresar')
 
     await fillAndSubmit(wrapper)
 
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/barberias'))
   })
 
-  it('if the shops cannot be loaded the login still ends at «/»', async () => {
+  it('if the shops cannot be loaded the login still ends at the directory', async () => {
     mockFetch((request) =>
       request.method === 'POST'
         ? jsonResponse(201, { data: { token: 'tok-1', tipo: 'Bearer' } })
@@ -104,7 +112,7 @@ describe('LoginView', () => {
 
     await fillAndSubmit(wrapper)
 
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/barberias'))
   })
 
   it.each(['//evil.com', 'https://evil.com'])(
@@ -118,7 +126,7 @@ describe('LoginView', () => {
 
       await fillAndSubmit(wrapper)
 
-      expect(router.currentRoute.value.path).toBe('/')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/barberias'))
     },
   )
 
@@ -194,7 +202,7 @@ describe('LoginView', () => {
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/barberias'))
   })
 
   it('a 422 puts the message of the API on its field', async () => {

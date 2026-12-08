@@ -92,6 +92,12 @@ export function formatDateWithYear(date: string): string {
   return `${formatShortDate(date)} ${year}`
 }
 
+/** «10 jul 2026»: the day with its year and no weekday, as the rent installments show it. */
+export function formatDayMonthYear(date: string): string {
+  const [year, month, day] = split(date)
+  return `${day} ${MONTH_NAMES[month - 1] ?? ''} ${year}`
+}
+
 /** «noviembre 2026». */
 export function formatMonthYear(date: string): string {
   const [year, month] = split(date)

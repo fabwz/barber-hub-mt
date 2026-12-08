@@ -96,7 +96,10 @@ onMounted(load)
           <OptionGroup v-model="selected" class="mt-6" aria-label="Barbería">
             <OptionCard v-for="shop in store.shops" :key="shop.id" :value="shop.id" variant="row">
               {{ shop.name }}
-              <template #description>{{ ROLE_LABELS[shop.role] }}</template>
+              <template #description
+                >{{ ROLE_LABELS[shop.role]
+                }}<template v-if="shop.blocked"> · Bloqueada</template></template
+              >
             </OptionCard>
           </OptionGroup>
           <p class="sr-only" aria-live="polite">{{ announcement }}</p>

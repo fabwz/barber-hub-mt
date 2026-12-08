@@ -26,11 +26,16 @@ final class CollaboratorsServiceProvider extends ServiceProvider
      * @var array<class-string, class-string>
      */
     public array $bindings = [
-        CollaboratorRepository::class => EloquentCollaboratorRepository::class,
         StaffAccounts::class => IdentityStaffAccounts::class,
         StaffMemberships::class => IdentityStaffMemberships::class,
         BarbershopSchedule::class => OpeningHoursBarbershopSchedule::class,
         BarbershopServices::class => ServicesBarbershopServices::class,
         UpcomingReservations::class => ReservationsUpcomingReservations::class,
     ];
+
+    /** Bind the repository as `scoped`: it keeps what it read for one request or job and starts empty in the next. */
+    public function register(): void
+    {
+        $this->app->scoped(CollaboratorRepository::class, EloquentCollaboratorRepository::class);
+    }
 }

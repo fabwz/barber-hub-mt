@@ -36,8 +36,22 @@ describe('useActiveShopStore', () => {
 
     expect(store.status).toBe('ready')
     expect(store.shops).toEqual([
-      { id: SHOP_A, name: 'Pura Navaja', link: 'pura-navaja', role: 'dueno', collaborator: null },
-      { id: SHOP_B, name: 'Fade Lab', link: 'fade-lab', role: 'colaborador', collaborator: null },
+      {
+        id: SHOP_A,
+        name: 'Pura Navaja',
+        link: 'pura-navaja',
+        role: 'dueno',
+        collaborator: null,
+        blocked: false,
+      },
+      {
+        id: SHOP_B,
+        name: 'Fade Lab',
+        link: 'fade-lab',
+        role: 'colaborador',
+        collaborator: null,
+        blocked: false,
+      },
     ])
     expect(store.active).toBeNull()
   })
@@ -258,6 +272,7 @@ describe('useActiveShopStore', () => {
       link: 'pura-navaja',
       role: 'dueno',
       collaborator: null,
+      blocked: false,
     })
     expect(store.shops[1]!.name).toBe('Fade Lab')
   })

@@ -24,6 +24,7 @@ final readonly class ProcessGatewayNotice
         private ProcessedNotices $notices,
         private PaymentRepository $payments,
         private SyncPaymentWithGateway $sync,
+        private ProcessRentGatewayNotice $rentNotices,
     ) {}
 
     /**
@@ -32,7 +33,8 @@ final readonly class ProcessGatewayNotice
      * the reservation when it was approved (PA-06). All of it, the record included, is one transaction that locks the
      * payment and the reservation, so a notice that arrives twice, at once or out of order leaves one payment and one
      * confirmed reservation, and one that fails halfway is not recorded and can be sent again. A payment of ours that the
-     * provider does not know yet, or a notice about something else, changes nothing.
+     * provider does not know yet, or a notice about something else, changes nothing. A reference that is no payment of a reservation or a voucher
+     * goes on to the rent payments (ProcessRentGatewayNotice).
      *
      * @throws PaymentServiceUnavailableException when the provider cannot be asked; nothing is recorded
      * @throws PaymentRequestRejectedException when the provider does not accept the question; nothing is recorded
@@ -46,7 +48,9 @@ final readonly class ProcessGatewayNotice
         $location = $this->locator->locate($notice->provider, $notice->reference);
 
         if ($location === null) {
-            return new NoticeResult($notice->provider, $notice->eventId, NoticeResult::UNKNOWN_PAYMENT);
+            // Not the payment of a reservation or a voucher: it may be the rent payment of a barbershop, which has its own table and its own
+            // reference, so the two are never mixed up (RF-59). Neither: nothing changes.
+            return $this->rentNotices->execute($notice, $notice->reference, $now);
         }
 
         $outcome = $this->scope->run($location->barbershopId, function () use ($notice, $location, $now): string {

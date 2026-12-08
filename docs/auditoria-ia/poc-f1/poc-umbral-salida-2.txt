@@ -1,0 +1,35 @@
+=== 3 POST lentos simultáneos ===
+health a los 2 s: código 200, 0.072768s
+login a los ~3 s: código 201, 0.303306s
+   POST #1: código 503, 16.699380s
+   POST #2: código 503, 16.682024s
+   POST #3: código 503, 16.682227s
+   proveedor falso: iniciadas=6, inicios (s): 0.0 0.0 0.0 8.5 8.5 8.5
+=== 4 POST lentos simultáneos ===
+health a los 2 s: código 200, 0.116867s
+login a los ~3 s: código 201, 0.470144s
+   POST #1: código 503, 17.042921s
+   POST #3: código 503, 17.009591s
+   POST #2: código 503, 17.026414s
+   POST #4: código 503, 16.997152s
+   proveedor falso: iniciadas=8, inicios (s): 0.0 0.0 0.0 0.0 8.5 8.5 8.5 8.5
+=== 5 POST lentos simultáneos ===
+   POST #3: código 503, 16.929361s
+   POST #2: código 503, 16.946847s
+   POST #1: código 503, 16.967451s
+   POST #5: código 503, 16.900600s
+   POST #4: código 503, 16.940328s
+health a los 2 s: código 200, 14.959836s
+login a los ~3 s: código 201, 0.353228s
+   proveedor falso: iniciadas=9, inicios (s): 0.0 0.0 0.0 0.0 0.0 8.5 8.5 8.5 8.5
+=== 6 POST lentos simultáneos ===
+   POST #2: código 503, 16.966595s
+   POST #4: código 503, 16.937485s
+   POST #5: código 503, 16.918748s
+   POST #3: código 503, 16.955699s
+   POST #1: código 503, 16.987801s
+   POST #6: código 503, 33.518331s
+health a los 2 s: código 200, 31.600514s
+login a los ~3 s: código 201, 0.444970s
+   proveedor falso: iniciadas=11, inicios (s): 0.0 0.0 0.0 0.0 0.0 8.5 8.5 16.6 25.1 28.5 28.5
+(modo del proveedor falso vuelto a rápido)

@@ -175,7 +175,10 @@ onMounted(() => void start())
     </header>
 
     <!-- Desktop: the same header of the shop as the other screens of the customer -->
-    <div v-if="shopStore.shop" class="hidden border-b border-line px-8 md:block">
+    <div
+      v-if="shopStore.shop && !shopStore.blocked"
+      class="hidden border-b border-line px-8 md:block"
+    >
       <ShopHeader
         class="border-b-0!"
         wide
@@ -185,6 +188,13 @@ onMounted(() => void start())
     </div>
 
     <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
+
+    <p v-if="shopStore.blocked" class="px-5 text-sm text-fg-muted md:px-8">
+      <span id="blocked-explanation"
+        >Esta barbería no está disponible en este momento. Puede salir de una fila o rechazar una
+        oferta; anotarse o aceptar no está disponible.</span
+      >
+    </p>
 
     <main
       class="flex flex-1 flex-col px-5 pt-4 pb-8 md:px-8 md:pt-8"
@@ -303,6 +313,7 @@ onMounted(() => void start())
                   :service-name="serviceNameOf(entry.servicio)"
                   :barber-name="offers.barberOf(offerOf(entry)!.offer)"
                   :can-use-voucher="canUseVoucher(offerOf(entry)!)"
+                  :accept-blocked="shopStore.blocked"
                   heading-tag="h2"
                   @accept="actions.accept(offerOf(entry)!.offer.id, false)"
                   @use-voucher="actions.accept(offerOf(entry)!.offer.id, true)"

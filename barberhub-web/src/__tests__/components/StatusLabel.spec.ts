@@ -18,6 +18,10 @@ const CASES: Array<[Props['status'], string]> = [
   ['failed', 'Pago fallido'],
   ['waitlist_waiting', 'En espera'],
   ['waitlist_offered', 'Con oferta'],
+  ['shop_active', 'Activa'],
+  ['shop_blocked', 'Bloqueada'],
+  ['rent_pending', 'Pendiente'],
+  ['rent_paid', 'Pagada'],
 ]
 
 describe('StatusLabel', () => {

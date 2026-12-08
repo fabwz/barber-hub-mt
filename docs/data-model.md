@@ -4,7 +4,7 @@ El esquema está en tercera forma normal. Este documento describe las entidades 
 
 Las convenciones de nombres, llaves, fechas y dinero están en [database.md](database.md). Toda tabla con `barbershop_id` tiene seguridad a nivel de fila forzada, con las excepciones que lista la sección de ese documento.
 
-> **Estado:** modelo inicial (issue #26), derivado de las reglas de negocio y de los requisitos. Las tablas `users` (#40), `barbershops` y `memberships` (#36), `services` (#45), `opening_hours` y `closures` (#47) ya existen; las demás todavía no: cada una la crea el issue de su módulo (#48 y #56, entre otros) y en ese pull request se actualiza este archivo. Es una propuesta para revisar; las decisiones que no están en los requisitos están marcadas en "Por confirmar".
+> Las tablas de este documento existen en las migraciones de `barberhub-api/database/migrations`. Las decisiones que no están en los requisitos están marcadas en "Por confirmar".
 
 ## Diagrama
 
@@ -23,6 +23,10 @@ erDiagram
     collaborators ||--o{ collaborator_breaks : "descansa en"
     collaborators ||--o{ collaborator_absences : "se ausenta en"
     barbershops ||--o{ assisted_clients : "registra"
+    barbershops ||--o{ rent_installments : "paga"
+    barbershops ||--o{ rent_payments : "paga el alquiler con"
+    rent_payments ||--|{ rent_payment_installments : "liquida"
+    rent_installments ||--o{ rent_payment_installments : "se liquida en"
     collaborators ||--o{ reservations : "atiende"
     services ||--o{ reservations : "se reserva en"
     memberships |o--o{ reservations : "reserva"
@@ -96,6 +100,7 @@ Cada fila es una cuenta global: una persona puede tener un rol distinto en cada 
 | `phone` | `varchar(30)` | Admite nulos en la base; el registro la exige (RF-38) |
 | `locale` | `varchar(5)` | Prevista, #47. `CHECK` entre `es` y `en`, por defecto `es` (AC-08) |
 | `reminders_enabled` | `boolean` | Creada en el #95 (migración `add_reminders_enabled_to_users_table`). `NOT NULL`, por defecto `true`; solo tiene efecto para el cliente (NO-10) y solo gobierna los recordatorios: la confirmación, la oferta y los avisos de la barbería no se pueden desactivar. Se cambia con `PUT /cuenta/avisos` y se lee con `GET /cuenta/avisos` (#106); reactivarla no devuelve los recordatorios a las reservas hechas mientras estaba desactivada |
+| `is_platform_operator` | `boolean` | Creada en el #293 (migración `add_is_platform_operator_to_users_table`). `NOT NULL`, por defecto `false`; `true` marca a la cuenta como operador de plataforma (RF-55, PL-01). Es una condición de la cuenta y no un rol: el operador no tiene fila en `memberships`. Solo la escribe el comando `platform:create-operator`; ninguna ruta de la API la recibe ni la cambia, y `users` es global, sin seguridad a nivel de fila. Desde el #299 el disparador `trg_memberships_exclude_platform_operators` (tabla `memberships`, función `fn_memberships_exclude_platform_operators`, migración `forbid_roles_for_platform_operators`) impide en la base que una cuenta con la marca reciba una fila en `memberships`, sea cual sea el rol y la ruta; responde con una violación de `CHECK` (`23514`). Una cuenta creada por el alta del operador nace con `must_change_password = true`, con el teléfono que dio el operador y sin aceptaciones de términos ni de privacidad: las da en su primer ingreso |
 | `must_change_password` | `boolean` | Creada en el #48. Por defecto `false`; `true` en la cuenta que el dueño crea a un colaborador con una contraseña temporal (UP-04, RF-40). Obligar el cambio en el primer ingreso es del #42 |
 | `is_active` | `boolean` | Por defecto `true`; una cuenta inactiva no puede ingresar |
 | `terms_accepted_at`, `privacy_accepted_at` | `timestamptz` | Fecha de cada aceptación, separadas (CL-02). Admiten nulos en la base: la cuenta de un colaborador la crea el dueño sin ellas (#48) y el registro de clientes las exige y las guarda |
@@ -118,20 +123,34 @@ El rol de una persona en una barbería (UP-01). Es la fuente de verdad de quién
 
 Llaves candidatas: `id`, `(user_id, barbershop_id)` y `(id, barbershop_id)`. La segunda garantiza un único rol por persona y barbería (UP-07); la tercera permite que otras tablas referencien la membresía junto con su barbería. Una barbería siempre conserva al menos un dueño activo (UP-05): lo verifica el caso de uso.
 
-### invitations (complementaria, RF-06)
+### invitations e invitation_services (complementaria, RF-06, #100)
+
+La invitación de un colaborador. Es una tabla de barbería: lleva `barbershop_id`, sus llaves foráneas lo incluyen y tiene seguridad a nivel de fila forzada con su política (ver [database.md](database.md)). Una invitación **pendiente** es la que no tiene `used_at` y cuyo `expires_at` no ha llegado; **cancelarla** la borra, y con ella sus servicios.
 
 | Columna | Tipo | Regla |
 | --- | --- | --- |
-| `id`, `barbershop_id` | `uuid` | Llave primaria y llave foránea a `barbershops` |
-| `email` | `varchar(255)` | Correo invitado |
-| `token_hash` | `varchar(64)` | Única; hash del token, nunca el token |
-| `expires_at` | `timestamptz` | Siete días desde el envío (UP-04) |
+| `id`, `barbershop_id` | `uuid` | Llave primaria y llave foránea a `barbershops` (`ON DELETE CASCADE`) |
+| `email` | `varchar(255)` | Correo invitado, siempre en minúsculas (`CHECK email = lower(email)`) |
+| `token_hash` | `char(64)` | Única; SHA-256 del token en hexadecimal (`CHECK` de 64 caracteres hexadecimales). El token nunca se guarda |
+| `expires_at` | `timestamptz` | Siete días desde que se hizo la invitación (UP-04); posterior a `created_at` (`CHECK`) |
 | `used_at` | `timestamptz` | Nula hasta que se usa; de un solo uso |
-| `invited_by_membership_id` | `uuid` | Quién la creó |
+| `invited_by_membership_id` | `uuid` | Quién la creó; llave foránea `(invited_by_membership_id, barbershop_id)` a `memberships (id, barbershop_id)` |
+| `created_at` | `timestamptz` | Por defecto `now()` |
+
+Llaves candidatas: `id`, `token_hash` y `(id, barbershop_id)`. El índice único parcial `invitations_one_pending_per_email_idx` sobre `(barbershop_id, email)` donde `used_at IS NULL` deja una sola pendiente por correo en cada barbería: invitar de nuevo la reemplaza. El hash que se guarda al invitar es el de un token que nadie tiene; el correo sale de la cola, que crea el enlace de verdad (reemplaza el hash) y escribe el token solo en el mensaje.
+
+`invitation_services` guarda los servicios que ofrecerá el colaborador: `id`, `barbershop_id`, `invitation_id` y `service_id`, con llaves únicas `(invitation_id, service_id)` y foráneas `(invitation_id, barbershop_id)` (`ON DELETE CASCADE`) y `(service_id, barbershop_id)`.
 
 ### personal_access_tokens y password_reset_tokens
 
-Las crean Laravel y Sanctum. `personal_access_tokens` (migración del #41) guarda un token por dispositivo (`token` es el hash SHA-256; `tokenable_id` es un UUID, y `abilities` queda con el valor por defecto porque el rol no viaja en el token). `password_reset_tokens` guarda el hash del enlace de restablecimiento, que caduca a los 60 minutos y se borra al usarse (SE-06).
+`personal_access_tokens` la crea Sanctum y `password_reset_tokens` el #104, con el nombre que Laravel usa para esa tabla pero con columnas propias. `personal_access_tokens` (migración del #41) guarda un token por dispositivo (`token` es el hash SHA-256; `tokenable_id` es un UUID, y `abilities` queda con el valor por defecto porque el rol no viaja en el token). `password_reset_tokens` (migración del #104) guarda el hash del enlace de restablecimiento, que caduca a los 60 minutos y se borra al usarse (SE-06). Es una tabla de cuenta, global como `users`: sin barbería y sin política de fila.
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `user_id` | `uuid` | Llave primaria y llave foránea a `users` (`ON DELETE CASCADE`): una sola fila por cuenta, así que un enlace nuevo reemplaza al pendiente |
+| `token_hash` | `char(64)` | SHA-256 del token en hexadecimal; único; `CHECK` de 64 caracteres hexadecimales. El token nunca se guarda |
+| `expires_at` | `timestamptz` | Instante de la solicitud más 60 minutos; el enlace deja de valer en ese instante exacto |
+| `created_at` | `timestamptz` | Instante en que se creó el enlace |
 
 ## Barbería y configuración
 
@@ -154,6 +173,7 @@ Cada fila es un inquilino. La política de cobro y la pasarela son parámetros d
 | `payment_gateway` | `varchar(10)` | Creada en el #39. Admite nulos (barbería sin pasarela) y tiene el `CHECK` `barbershops_payment_gateway_check` entre `onvo` y `paypal` (PA-02). Desde el #49 el `CHECK` `barbershops_payment_gateway_required_check` exige una pasarela cuando `payment_mode` es `deposit` o `full`. Cambiarla aplica a los cobros nuevos (PA-02) |
 | `vouchers_enabled`, `waitlist_enabled` | `boolean` | Creadas en el #50. Obligatorias, por defecto `false` (RF-09). Con `vouchers_enabled` en `false` no se compran ni se definen bonos nuevos (BO-01); con `waitlist_enabled` en `false` el cliente no ve la opción de anotarse (LE-01) y, desde el #93, tampoco se crean ofertas nuevas de un espacio liberado (decisión del #93: el requisito no lo dice, pero ofrecer espacios en una barbería que apagó la lista contradiría RF-09). Cambiarlas aplica a las operaciones nuevas: nunca toca los bonos comprados ni las ofertas en curso |
 | `listed_in_directory` | `boolean` | Creada en el #223. Obligatoria, por defecto `false` (RF-54, MT-10). Con `true` la barbería figura en el directorio público `GET /api/v1/directorio`; con `false` sigue accesible por su enlace (MT-07). Lo cambia solo el dueño, junto con `vouchers_enabled` y `waitlist_enabled` |
+| `blocked_at` | `timestamptz` | Creada en el #296 (migración `add_blocked_at_to_barbershops_table`). Admite nulos: nulo es una barbería **no bloqueada**; con valor, el instante en que la plataforma la bloqueó por una cuota de alquiler vencida sin pagar (RF-58, PL-07). El estado es esta columna y nada más: los meses pendientes no se guardan, se cuentan de `rent_installments` (PL-05). La escribe solo la tarea diaria `rent:block-overdue-barbershops` (bloquea) y el caso de uso `UnblockBarbershopWithoutPendingRent` (desbloquea, y lo llamará el pago del alquiler, RF-59). Ninguna ruta la lee ni la cambia todavía |
 | `created_at`, `updated_at` | `timestamptz` | Por defecto `now()` |
 
 Las credenciales de las pasarelas no se guardan aquí: viven en variables de entorno. Si cada barbería necesita su propia cuenta de cobro, queda por definir en PD-07.
@@ -226,21 +246,81 @@ Lo que la base no puede verificar lo verifica el caso de uso `ReplaceSchedule` (
 
 ### collaborator_absences
 
-Complementaria (RF-07, CO-06) y todavía sin crear. Prevista con las columnas `id`, `barbershop_id`, `collaborator_id`, `starts_at`, `ends_at` y `reason`; los instantes llevan `timestamptz` y `CHECK (starts_at < ends_at)`.
+Existe desde el issue #101 (RF-07, CO-06), con la política de fila `collaborator_absences_barbershop_isolation`. Un bloqueo es un solo intervalo `[starts_at, ends_at)`: sin horas, de la medianoche del primer día a la del día siguiente al último; con horas, de la hora inicial del primer día a la hora final del último. Las horas son de Costa Rica (HO-03).
+
+| Columna | Tipo | Regla |
+| --- | --- | --- |
+| `id`, `barbershop_id` | `uuid` | Llave primaria y llave foránea a `barbershops` en cascada. Llave candidata `(id, barbershop_id)` |
+| `collaborator_id` | `uuid` | Llave foránea compuesta `(collaborator_id, barbershop_id)` a `collaborators`, en cascada: un bloqueo no apunta a un colaborador de otra barbería |
+| `starts_at`, `ends_at` | `timestamptz` | `CHECK (starts_at < ends_at)` |
+| `reason` | `varchar(200)` | Opcional |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+El índice `collaborator_absences_lookup_idx` `(barbershop_id, collaborator_id, starts_at, ends_at)` sirve a la disponibilidad. **No lleva `EXCLUDE`**: dos bloqueos del mismo colaborador pueden traslaparse, porque bloquear dos veces el mismo tiempo no cambia nada; que no haya reservas dentro lo garantiza el caso de uso `RegisterAbsence` con el bloqueo de la fila del colaborador (ver «Los bloqueos de agenda (#101)» en `architecture.md`).
+
+## Alquiler de la plataforma
+
+### rent_installments
+
+La cuota mensual de alquiler que una barbería paga a la plataforma (RF-57, PL-04, PL-05). Existe desde el issue #295 (migración `create_rent_installments_table`), con la política de fila `rent_installments_barbershop_isolation` (ver [database.md](database.md)). Cada fila es el alquiler de **un mes**: guarda el monto con que nació y el día en que vence.
+
+| Columna | Tipo | Regla |
+| --- | --- | --- |
+| `id`, `barbershop_id` | `uuid` | Llave primaria (UUID v7, con `DEFAULT uuidv7()` de respaldo) y llave foránea a `barbershops` en cascada. Llave candidata `(id, barbershop_id)` |
+| `amount` | `integer` | Colones enteros con IVA de 13 % incluido; `CHECK (amount > 0)`. Se copia del alquiler vigente al crear la cuota y **nunca cambia**: modificar el monto vigente solo afecta a las cuotas que se creen después (la cuota es el hecho de cuánto se debía ese mes, como el precio de una reserva, SV-03) |
+| `due_on` | `date` | Día de vencimiento en hora de Costa Rica (HO-03): el día del mes en que se dio de alta la barbería o, si el mes no lo tiene, el último día del mes (PL-05) |
+| `status` | `varchar(20)` | `pending` (por defecto) o `paid`; `CHECK` `rent_installments_status_check`. Pasa a `paid` solo cuando el aviso verificado de la pasarela aprueba el pago de alquiler que la incluye, en la misma transacción que el desbloqueo (RF-59, #307); una cuota nunca vuelve a `pending` |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+El bloqueo de la barbería por cuotas vencidas (RF-58) vive en `barbershops.blocked_at`, no aquí: esta tabla solo dice qué se debe. Ver «barbershops».
+
+El operador de plataforma lee las cuotas de todas las barberías (RF-56) por la función `list_rent_installments_for_platform`, sin cambiar la política de la tabla y sin agregar tablas ni columnas (ver «Lecturas del operador de plataforma: las barberías y su alquiler (#302)» en [database.md](database.md)). La llave única `rent_installments_due_unique` `(barbershop_id, due_on)` es la idempotencia: una barbería tiene una cuota por vencimiento, y la generación inserta con `ON CONFLICT DO NOTHING`, así que dos ejecuciones el mismo día (o dos procesos a la vez) no duplican nada. **No hay contador de meses pendientes**: son las cuotas con `status = 'pending'` y `due_on` anterior al día de hoy en Costa Rica, contadas (consulta `CountPendingRentMonths`). Una cuota que vence hoy todavía no está vencida: lo está desde la medianoche de Costa Rica.
+
+### rent_payments
+
+Lo que el dueño de una barbería paga a la plataforma para liquidar sus meses pendientes (RF-59, PL-06). **No es el pago de una reserva** (`payments` está ligado a una reserva o a un bono comprado y a la pasarela de la barbería): es otro concepto, con su tabla, su entidad (`RentPayment`) y la pasarela de la plataforma ([ADR 0020](adr/0020-rent-payment-and-platform-gateway.md)). Existe desde el issue #307 (migración `create_rent_payments_tables`), con la política de fila `rent_payments_barbershop_isolation` (ver [database.md](database.md)).
+
+| Columna | Tipo | Regla |
+| --- | --- | --- |
+| `id`, `barbershop_id` | `uuid` | Llave primaria (UUID v7, con `DEFAULT uuidv7()` de respaldo) y llave foránea a `barbershops` en cascada. Llave candidata `(id, barbershop_id)` |
+| `provider` | `varchar(10)` | `onvo` o `paypal`: la pasarela de la plataforma en el momento de crear el pago (`RENT_PAYMENT_GATEWAY`); un cobro en curso sigue con la suya. `CHECK` |
+| `method` | `varchar(20)` | `card` o `sinpe_movil`; `CHECK`. Nunca se guardan el token ni los datos del medio de pago |
+| `status` | `varchar(10)` | `pending`, `approved`, `rejected`, `failed` o `expired`; `CHECK`. `expired` es un pago que siguió pendiente más de 30 minutos y fue reemplazado: conserva su cobro y, si su aprobación llega tarde, igual liquida las cuotas pendientes. No hay `refunded`: el pago de alquiler no se reembolsa desde el sistema |
+| `amount` | `integer` | Colones enteros, la suma de las cuotas que liquida, calculada por el servidor y fijada al crear el pago; `CHECK (amount > 0)` |
+| `provider_currency`, `provider_amount`, `provider_exchange_rate` | `char(3)`, `integer`, `integer` | Lo que cobró la pasarela en su moneda, solo para trazabilidad. Nulas hasta que la pasarela crea el cobro; `CHECK` de que la moneda y el monto vienen juntos |
+| `provider_payment_id`, `provider_capture_id` | `varchar(100)` | El identificador del cobro en la pasarela (nulo hasta que existe; obligatorio si está aprobado) y el de la captura. `provider_payment_id` es único por pasarela y lo usa la función `locate_rent_payment_of_notice` |
+| `failure_reason` | `varchar(255)` | La frase para el dueño de un rechazo o un fallo; `CHECK` de que solo existe en `rejected` o `failed` |
+| `created_by_user_id` | `uuid` | El dueño que inició el pago. Sin llave foránea: la prueba de quién lo hizo es el registro técnico y una cuenta no se borra |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+Índice único parcial `rent_payments_one_pending_per_barbershop_idx (barbershop_id) WHERE status = 'pending'`: una barbería tiene a lo sumo un pago de alquiler pendiente, que es la idempotencia del botón de pagar. Los rechazados, fallidos, vencidos y aprobados no limitan los siguientes.
+
+### rent_payment_installments
+
+Las cuotas que un pago de alquiler liquida, **fijadas al crear el pago** (PL-06): el aviso que lo aprueba marca pagadas exactamente esas, aunque otra cuota haya vencido mientras tanto. Política de fila `rent_payment_installments_barbershop_isolation`.
+
+| Columna | Tipo | Regla |
+| --- | --- | --- |
+| `id` | `uuid` | Llave primaria (UUID v7) |
+| `rent_payment_id`, `rent_installment_id`, `barbershop_id` | `uuid` | Llaves foráneas **compuestas** `(rent_payment_id, barbershop_id)` a `rent_payments` y `(rent_installment_id, barbershop_id)` a `rent_installments`, ambas en cascada: un pago nunca liquida la cuota de otra barbería |
+
+Llave única `(rent_payment_id, rent_installment_id)`.
 
 ## Reservas
 
 ### assisted_clients
 
-La persona que el dueño registra para una reserva asistida, sin cuenta (CL-06). Existe solo dentro de su barbería.
+La persona que el dueño registra para una reserva asistida, sin cuenta (CL-06). Existe solo dentro de su barbería. La tabla existe desde el issue #102 (migración `create_assisted_clients_table`), con la política de fila `assisted_clients_barbershop_isolation` (ver [database.md](database.md)). No es una cuenta ni una membresía: no está en `users` ni en `memberships`, no inicia sesión y nadie la ve fuera de la barbería que la creó.
 
 | Columna | Tipo | Regla |
 | --- | --- | --- |
 | `id`, `barbershop_id` | `uuid` | Llave primaria y llave foránea a `barbershops` |
-| `name` | `varchar(120)` | Obligatoria |
-| `phone` | `varchar(30)` | Obligatoria |
-| `email` | `varchar(255)` | Opcional; sin correo no recibe recordatorios |
+| `name` | `varchar(120)` | Obligatoria; `CHECK` `assisted_clients_name_check`: no vacía |
+| `phone` | `varchar(30)` | Obligatoria; `CHECK` `assisted_clients_phone_check`: no vacío |
+| `email` | `varchar(255)` | Opcional; sin correo no recibe avisos ni recordatorios. `CHECK` `assisted_clients_email_check`: nulo o no vacío |
 | `created_at`, `updated_at` | `timestamptz` | |
+
+Llaves: `id` y `(id, barbershop_id)`, para que `reservations` la referencie junto con su barbería. El índice `assisted_clients_name_idx` `(barbershop_id, name)` sirve a la búsqueda del dueño por nombre o teléfono (`ILIKE`). **Nada es único**: dos personas pueden compartir un teléfono y el dueño elige entre los resultados de la búsqueda. Desde el #102 el cliente asistido se registra dentro de la reserva (`POST .../reservas/asistida`), en la misma transacción: si el espacio ya no está libre, la transacción se deshace y no queda ningún cliente huérfano.
 
 ### reservations
 
@@ -251,9 +331,9 @@ El espacio de un colaborador asignado a un cliente para un servicio (RE-03). Es 
 | `id` | `uuid` | Creada en el #126. Llave primaria, `DEFAULT uuidv7()` |
 | `barbershop_id` | `uuid` | Creada en el #126. Llave foránea a `barbershops`, borrado en cascada |
 | `collaborator_id`, `service_id` | `uuid` | Creadas en el #126. Llaves foráneas compuestas con `barbershop_id` a `collaborators` y `services`, sin cascada: un servicio nunca se borra (SV-04) y un colaborador con reservas tampoco |
-| `customer_membership_id` | `uuid` | Creada en el #126, obligatoria por ahora. Llave foránea compuesta a `memberships`. Pasa a ser opcional con las reservas asistidas |
-| `assisted_client_id` | `uuid` | Prevista, con las reservas asistidas. Opcional; llave foránea compuesta a `assisted_clients` |
-| `created_by_membership_id` | `uuid` | Prevista, con las reservas asistidas. Opcional; quien la creó cuando es asistida |
+| `customer_membership_id` | `uuid` | Creada en el #126. Llave foránea compuesta a `memberships`. Opcional desde el #102: nula en una reserva asistida |
+| `assisted_client_id` | `uuid` | Creada en el #102 (migración `add_assisted_client_to_reservations_table`). Opcional; llave foránea compuesta `(assisted_client_id, barbershop_id)` a `assisted_clients`, sin cascada. Índice parcial `reservations_assisted_client_idx` |
+| `created_by_membership_id` | `uuid` | Creada en el #102. Opcional; el rol de dueño que registró la reserva asistida. Llave foránea compuesta `(created_by_membership_id, barbershop_id)` a `memberships` |
 | `purchased_voucher_id` | `uuid` | Creada en el #89 (migración `add_purchased_voucher_to_reservations_table`). Opcional; el bono cuya sesión paga la reserva (RF-28). Llave foránea compuesta `(purchased_voucher_id, barbershop_id)` a `purchased_vouchers`, sin cascada: una reserva solo usa un bono de su barbería (MT-04, BO-07). Índice parcial `reservations_purchased_voucher_idx` sobre `(barbershop_id, purchased_voucher_id)` |
 | `status` | `varchar(30)` | Creada en el #126. `CHECK` entre los siete estados de RE-04 |
 | `starts_at`, `ends_at` | `timestamptz` | Creadas en el #126. Inicio y fin del servicio; `CHECK (starts_at < ends_at)` |
@@ -268,9 +348,9 @@ El espacio de un colaborador asignado a un cliente para un servicio (RE-03). Es 
 
 Restricciones:
 
-- Prevista, con las reservas asistidas: `CHECK (num_nonnulls(customer_membership_id, assisted_client_id) = 1)`: la reserva es de una cuenta o de un cliente asistido, nunca de ambos.
+- `reservations_customer_check` (#102): `CHECK (num_nonnulls(customer_membership_id, assisted_client_id) = 1)`: la reserva es de una cuenta o de un cliente asistido, nunca de ambos ni de ninguno. Es la forma mínima de que «el cliente» sea una cosa o la otra: dos columnas con llaves foráneas compuestas que cargan la barbería (MT-04), en vez de una columna polimórfica que no podría tener llave foránea, y la restricción está en la base, no solo en el código. El agregado `Reservation` lo repite: su constructor rechaza una reserva de ambos o de ninguno.
 - `reservations_no_overlap_excl` (#126): un colaborador no tiene dos reservas temporales o confirmadas con intervalos solapados, incluida la limpieza (RE-01). Ver [database.md](database.md).
-- `reservations_customer_no_overlap_excl` (#126), sobre `(barbershop_id, customer_membership_id, tstzrange(starts_at, ends_at))`, solo para el estado `confirmed`: un cliente no tiene dos reservas confirmadas solapadas en la barbería (RE-06). No incluye la limpieza: es el tiempo del servicio, no el del colaborador.
+- `reservations_customer_no_overlap_excl` (#126), sobre `(barbershop_id, customer_membership_id, tstzrange(starts_at, ends_at))`, solo para el estado `confirmed`: un cliente no tiene dos reservas confirmadas solapadas en la barbería (RE-06). No incluye la limpieza: es el tiempo del servicio, no el del colaborador. Como un nulo nunca es igual a otro, la restricción ignora las reservas asistidas: **RE-06 no se aplica a un cliente asistido** (decisión del #102; el dueño ve la agenda y elige el espacio, y ni `requirements.md` ni el modelo piden más). Si hiciera falta, bastaría una exclusión gemela sobre `assisted_client_id`.
 - Llaves candidatas: `id` y `(id, barbershop_id)`, para que otras tablas referencien la reserva junto con su barbería.
 
 **Expiración perezosa (#66).** Una temporal vencida (`expires_at <= ahora`) no ocupa el espacio aunque su estado siga siendo `temporary`: la consulta de intervalos bloqueados la ignora (DI-05) y las lecturas la muestran `expirada` sin escribir. El estado se actualiza a `expired` la próxima vez que se reserva o reprograma con ese colaborador (ya bloqueado), antes de revalidar la disponibilidad, para que la exclusión `reservations_no_overlap_excl` no choque con la vencida. **Pendiente:** la devolución de un pago que llega después del vencimiento (PA-07).
@@ -469,14 +549,14 @@ Acciones sensibles con autor, fecha y cambio, sin pantalla de consulta (SE-04). 
 | Columna | Tipo | Regla |
 | --- | --- | --- |
 | `id`, `barbershop_id` | `uuid` | Llave primaria y llave foránea a `barbershops`; `(id, barbershop_id)` es única |
-| `actor_user_id` | `uuid` | Quién actuó; llave foránea a `users` |
+| `actor_user_id` | `uuid` | Quién actuó; llave foránea a `users`. Admite nulos desde el #296 (migración `make_audit_log_actor_nullable`): **nulo es el sistema**, un proceso sin sesión como la tarea diaria del alquiler (PL-12); es el mismo criterio de `changed_by_user_id` en `reservation_status_history` |
 | `action` | `varchar(60)` | Por ejemplo `barbershop.payment_policy.updated`; `CHECK` no vacía |
 | `subject_type`, `subject_id` | `varchar(60)`, `uuid` | Sobre qué: `barbershop` (la barbería misma), `reservation` o `payment` |
 | `changes` | `jsonb` | `CHECK` de que es un objeto. Un campo por cambio, `{"previous": ..., "new": ...}`; un campo secreto lleva solo `{"changed": true}`. Nunca contraseñas, tokens, credenciales ni datos de contacto |
 | `correlation_id` | `uuid` | Admite nulos (las entradas anteriores al #119 no lo tienen; las nuevas siempre). El identificador de correlación de la solicitud que hizo el cambio, el mismo `X-Request-Id`, para enlazar la entrada con el log (RNF-25) |
 | `created_at` | `timestamptz` | El instante del cambio, que entra como parámetro |
 
-Acciones que existen hoy: `barbershop.payment_policy.updated` (modalidad, porcentaje del depósito y plazo de cancelación), `barbershop.payment_gateway.updated` (pasarela), `barbershop.features.updated` (bonos y lista de espera), `barbershop.directory_listing.updated` (`listed_in_directory`, el indicador del directorio, #223), `reservation.cancelled_by_barbershop` (estado de la reserva) y `payment.refunded` (estado del pago y `refunded_amount`, el monto devuelto en colones). Una lista permitida por acción, en `AuditAction`, decide qué campos entran: lo que no figura nunca se guarda.
+Acciones que existen hoy: `barbershop.payment_policy.updated` (modalidad, porcentaje del depósito y plazo de cancelación), `barbershop.payment_gateway.updated` (pasarela), `barbershop.features.updated` (bonos y lista de espera), `barbershop.directory_listing.updated` (`listed_in_directory`, el indicador del directorio, #223), `reservation.cancelled_by_barbershop` (estado de la reserva) y `payment.refunded` (estado del pago y `refunded_amount`, el monto devuelto en colones), `barbershop.registered` (#299: el alta por el operador, con el `public_link` y el `owner_user_id` nuevos y `owner_account_created`; el autor es el operador; nunca el correo, el teléfono ni la contraseña), más `barbershop.blocked` y `barbershop.unblocked` (#296: el campo `blocked_at`, de nulo al instante del bloqueo y de vuelta a nulo, con el autor nulo = sistema; el instante va como texto ISO 8601 en hora de Costa Rica). Una lista permitida por acción, en `AuditAction`, decide qué campos entran: lo que no figura nunca se guarda.
 
 Solo crece: el rol de la aplicación puede insertar y leer, pero no tiene `UPDATE` ni `DELETE`, y el disparador `trg_audit_log_append_only` los rechaza para cualquier rol, el dueño de la tabla incluido (el mismo enfoque que `voucher_movements`). Tiene seguridad a nivel de fila con la política `audit_log_barbershop_isolation`. Los índices `audit_log_barbershop_idx` `(barbershop_id, created_at)` y `audit_log_subject_idx` `(barbershop_id, subject_type, subject_id)` sirven para leerla cuando una consulta exista. La columna `correlation_id` llegó con el #119, con una migración posterior que no toca el disparador ni los permisos.
 
@@ -538,6 +618,7 @@ Laravel y Sanctum aportan sus propias tablas. Ya existen `personal_access_tokens
 | `reservations.blocked_until` es `ends_at` más 5 minutos | Una expresión de índice debe ser inmutable y sumar un intervalo a un `timestamptz` no lo es; guardarlo permite la restricción `EXCLUDE` que impide el solape |
 | `purchased_vouchers.remaining_sessions` se puede calcular desde `voucher_movements` | Se mantiene para decrementarlo de forma atómica y condicional, con `CHECK (>= 0)`, sin leer el registro completo (BO-03). Las pruebas `EloquentPurchasedVoucherRepositoryTest` y `SimultaneousVoucherHoldsTest` verifican que ambos coincidan |
 | `purchased_vouchers` copia `name`, `price`, `sessions_count` y `validity_days` de la definición | Es lo que se compró: editar o retirar la definición no cambia el bono adquirido ni el reporte de ingresos, y la vigencia se cuenta desde la activación con los días que tenía al comprar |
+| `rent_installments.amount` copia el alquiler vigente | Es lo que se debía ese mes: cambiar el monto del alquiler (PD-09) no altera cuotas ya generadas |
 | `personal_access_tokens.id` es `bigint` y no `uuid` | La tabla pertenece a Sanctum: el token que recibe el cliente tiene la forma `<id>\|<secreto>` y Sanctum busca la fila por ese número |
 | `personal_access_tokens` no tiene llave foránea a `users` | Sanctum define una relación polimórfica; un token cuya cuenta ya no existe no autentica a nadie |
 
@@ -549,9 +630,9 @@ Laravel y Sanctum aportan sus propias tablas. Ya existen `personal_access_tokens
 4. **Búsqueda del pago por webhook sin barbería en curso (resuelto en el #65).** Función `locate_payment_of_notice` de la base de datos; ver "Procesos sin sesión" en [database.md](database.md).
 5. **Corte infantil (resuelto en el #56).** CL-05 pide registrarlo a nombre de una persona adulta responsable. Se cumple por construcción, sin columna nueva: no existen cuentas de menores y la reserva queda a nombre de la cuenta de la sesión, que es de una persona adulta; el cuerpo de la reserva no acepta otro cliente. Si más adelante hace falta distinguir los servicios infantiles, sería un campo del catálogo, no de la reserva.
 
-## Columnas previstas del perfil público de la barbería (#187 y #46)
+## Columnas del perfil público de la barbería (#187 y #46)
 
-Propuesta que se confirma cuando cada issue crea su migración. La portada pública se lee sin barbería en curso y `barbershops` no tiene política de fila, así que los datos públicos van en la propia tabla y no en una tabla aparte con seguridad a nivel de fila.
+Las crean las migraciones `add_public_profile_to_barbershops_table` y `add_images_to_barbershops_and_services`. La portada pública se lee sin barbería en curso y `barbershops` no tiene política de fila, así que los datos públicos van en la propia tabla y no en una tabla aparte con seguridad a nivel de fila.
 
 | Tabla | Columna | Tipo | Nulo | Nota |
 | --- | --- | --- | --- | --- |

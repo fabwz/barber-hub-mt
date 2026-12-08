@@ -1,6 +1,6 @@
 # Matriz de permisos
 
-Qué puede hacer cada persona en cada operación de la API (RF-42; reglas UP-01, UP-02, UP-03, UP-06, UP-07, UP-09, CO-04, CL-04). La fuente es `tests/Support/Tenancy/AccessMatrix.php`: una prueba guardiana recorre la lista real de rutas y falla si alguna no figura allí o si su middleware no es el que su regla declara. Este documento muestra la misma lista; otra prueba comprueba que no le falte ninguna ruta.
+Qué puede hacer cada persona en cada operación de la API (RF-42, RF-55; reglas PL-01, PL-03, UP-01, UP-02, UP-03, UP-06, UP-07, UP-09, CO-04, CL-04). La fuente es `tests/Support/Tenancy/AccessMatrix.php`: una prueba guardiana recorre la lista real de rutas y falla si alguna no figura allí o si su middleware no es el que su regla declara. Este documento muestra la misma lista; otra prueba comprueba que no le falte ninguna ruta.
 
 ## Cómo se decide
 
@@ -8,26 +8,30 @@ Qué puede hacer cada persona en cada operación de la API (RF-42; reglas UP-01,
 2. El rol es por barbería y se lee de la ruta (`{barberia}`), nunca del token, del cuerpo ni de un encabezado. El token de Sanctum identifica a la persona y no lleva permisos por rol, porque una persona puede ser dueña en una barbería y clienta en otra (UP-07).
 3. Sin rol en la barbería de la ruta, o con un recurso de otra barbería o de otra persona, la respuesta es **404**, con el mismo cuerpo que un recurso inexistente (UP-06).
 4. Con rol pero insuficiente para la operación, la respuesta es **403** `prohibido`.
+   - **Con la barbería bloqueada** (RF-59), una ruta que no deja pasar a esa persona responde **409** `barberia-bloqueada`, después de conocer el rol (quien no tiene rol sigue recibiendo 404) y antes del filtro de rol: ver «Con la barbería bloqueada (RF-59)».
 5. Una persona tiene un único rol por barbería (UP-07): lo garantiza la llave única `(user_id, barbershop_id)` de `memberships`.
 6. PostgreSQL es la segunda barrera: la seguridad a nivel de fila oculta las filas de otra barbería aunque una consulta olvide el filtro (MT-06).
 
 ## Quién recibe qué
 
-La prueba `AccessMatrixTest` ejecuta cada ruta protegida como ocho personas: sin sesión; la clienta dueña del recurso; otra clienta de la misma barbería; un colaborador sin relación con el recurso; el colaborador al que pertenece; el dueño de la barbería; el dueño de otra barbería; y un colaborador de otra barbería.
+La prueba `AccessMatrixTest` ejecuta cada ruta protegida como nueve personas: sin sesión; la clienta dueña del recurso; otra clienta de la misma barbería; un colaborador sin relación con el recurso; el colaborador al que pertenece; el dueño de la barbería; el dueño de otra barbería; un colaborador de otra barbería; y el **operador de plataforma**, que no tiene rol ni membresía en ninguna barbería (PL-01).
 
-| Perfil | Sin sesión | Clienta dueña | Otra clienta | Colaborador ajeno | Colaborador asignado | Dueño | Dueño de otra | Colaborador de otra |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Solo el dueño | 401 | 403 | 403 | 403 | 403 | pasa | 404 | 404 |
-| Agenda del personal | 401 | 403 | 403 | pasa (la suya) | pasa (la suya) | pasa | 404 | 404 |
-| Detalle de una reserva | 401 | pasa | 404 | 404 | pasa | pasa | 404 | 404 |
-| Dueño o cliente dueño | 401 | pasa | 404 | 403 | 403 | pasa | 404 | 404 |
-| Dueño o colaborador asignado | 401 | 403 | 403 | 404 | pasa | pasa | 404 | 404 |
-| Solo el cliente dueño | 401 | pasa | 404 | 403 | 403 | 403 | 404 | 404 |
-| Cliente de primer uso (RD-18, UP-09) | 401 | pasa | pasa | 403 | 403 | 403 | pasa | pasa |
-| Mis reservas y mis bonos | 401 | pasa | pasa | 403 | 403 | 403 | lista vacía | lista vacía |
-| Solo con sesión | 401 | pasa | pasa | pasa | pasa | pasa | pasa | pasa |
+| Perfil | Sin sesión | Clienta dueña | Otra clienta | Colaborador ajeno | Colaborador asignado | Dueño | Dueño de otra | Colaborador de otra | Operador |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Solo el dueño | 401 | 403 | 403 | 403 | 403 | pasa | 404 | 404 | 404 |
+| Agenda del personal | 401 | 403 | 403 | pasa (la suya) | pasa (la suya) | pasa | 404 | 404 | 404 |
+| Detalle de una reserva | 401 | pasa | 404 | 404 | pasa | pasa | 404 | 404 | 404 |
+| Dueño o cliente dueño | 401 | pasa | 404 | 403 | 403 | pasa | 404 | 404 | 404 |
+| Dueño o colaborador asignado | 401 | 403 | 403 | 404 | pasa | pasa | 404 | 404 | 404 |
+| Solo el cliente dueño | 401 | pasa | 404 | 403 | 403 | 403 | 404 | 404 | 404 |
+| Cliente de primer uso (RD-18, UP-09) | 401 | pasa | pasa | 403 | 403 | 403 | pasa | pasa | 404 |
+| Mis reservas y mis bonos | 401 | pasa | pasa | 403 | 403 | 403 | lista vacía | lista vacía | 404 |
+| Solo con sesión | 401 | pasa | pasa | pasa | pasa | pasa | pasa | pasa | pasa |
+| Solo el operador de plataforma (RF-55) | 401 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | pasa |
 
 «Pasa» significa que la autorización deja pasar la petición; después puede fallar por el cuerpo o por el estado del recurso (422, 409).
+
+**El operador de plataforma en una ruta de barbería.** No tiene membresía y nunca la recibe (PL-01), así que en toda ruta de una barbería que pide rol recibe el mismo 404 que cualquier persona sin rol (UP-06). En las operaciones de cliente de primer uso (RD-18, UP-09) también recibe 404 y no se le crea la membresía de cliente, ni siquiera en las lecturas de lo propio que a otra persona sin rol le dan una lista vacía: `ScopeRequestToBarbershop` lo comprueba con el puerto `PlatformOperators` antes de mirar los roles. Las rutas públicas y las que solo piden sesión (`cuenta`, `tokens`) no cambian para él.
 
 ## Rutas públicas a propósito
 
@@ -36,6 +40,10 @@ La prueba `AccessMatrixTest` ejecuta cada ruta protegida como ocho personas: sin
 | `GET api/v1` | Índice de la API: nombre y versión, sin datos de nadie. |
 | `POST api/v1/cuentas` | Registro de cliente (RF-01): todavía no hay sesión. |
 | `POST api/v1/tokens` | Inicio de sesión: entrega el token; limita los intentos (SE-05). |
+| `POST api/v1/contrasena/recuperacion` | Solicitud del enlace para restablecer la contraseña (RF-41): todavía no hay sesión; responde igual exista o no el correo y limita 5 solicitudes por hora por correo y por dirección (SE-06). |
+| `POST api/v1/contrasena/restablecimiento` | Restablece la contraseña con el enlace del correo (RF-41): todavía no hay sesión; el token es de un solo uso y vence a los 60 minutos (SE-06). |
+| `POST api/v1/invitaciones/consulta` | Dice qué barbería invita y si el correo ya tiene cuenta (RF-06): todavía no hay sesión; solo quien tiene el enlace del correo la usa y no lo gasta. La barbería sale del propio enlace, que la base de datos localiza con `locate_invitation_of_link`, nunca del cuerpo. Un enlace desconocido, vencido, usado o cancelado responde igual (UP-04). 10 por minuto por dirección. |
+| `POST api/v1/invitaciones/aceptacion` | Acepta la invitación de un colaborador (RF-06): todavía no hay sesión; el token es de un solo uso y vence a los 7 días (UP-04). Crea la cuenta con la contraseña que la persona eligió (SE-07) o, si el correo ya tiene cuenta, le asigna el rol sin cambiar su contraseña; un correo con rol en esa barbería recibe 409 (UP-07). 10 por minuto por dirección. |
 | `GET api/v1/enlaces/{enlace}` | Portada de la barbería por su enlace público (MT-07, RD-18): datos públicos (MT-09). |
 | `GET api/v1/directorio` | Directorio de las barberías que eligieron aparecer (RF-54, MT-10): solo nombre, ciudad, logo y enlace (MT-09). |
 | `GET api/v1/barberias/{barberia}/servicios` | Servicios activos de una barbería antes de tener sesión (RD-18). |
@@ -53,7 +61,22 @@ La prueba `AccessMatrixTest` ejecuta cada ruta protegida como ocho personas: sin
 
 ## Rutas de plataforma
 
-Ni públicas ni de una barbería: no llevan `{barberia}`, no usan la sesión de Sanctum ni ningún rol, y pasan por su propio middleware de credenciales, que falla cerrado. Un rol de barbería (dueño, colaborador o cliente) no abre nada aquí. Cuando exista el operador de plataforma (#245), estas rutas pasarán a su comprobación. La regla es `RouteRule::platform()` en `AccessMatrix`, y la prueba guardiana exige que la ruta pase por `RequireMonitoringCredentials` y por nada de una barbería.
+Ni públicas ni de una barbería: no llevan `{barberia}`. Hay dos clases.
+
+### Rutas del operador de plataforma
+
+Viven bajo `api/v1/plataforma/...`, piden sesión (`auth:sanctum`) y el middleware `platform.operator` (`RequirePlatformOperator`), que lee la marca `users.is_platform_operator` en cada petición: el token no lleva permisos. Un dueño, un colaborador o un cliente, y cualquier otra cuenta, reciben 403 `prohibido`; sin sesión, 401. Una cuenta de operador con contraseña temporal recibe 403 `contrasena-temporal` hasta que la cambia (RF-40). La regla es `RouteRule::operator()` en `AccessMatrix`, el perfil de resultados es `OPERATOR_ONLY` (solo el operador pasa) y la prueba guardiana exige `auth:sanctum` y `RequirePlatformOperator`, y ni la barbería ni un filtro de rol, y una ruta bajo `plataforma`. Cada ruta de plataforma tiene su caso en `AccessMatrixTest`.
+
+| Ruta | Comprobación | Nota |
+| --- | --- | --- |
+| `GET api/v1/plataforma/cuenta` | Operador | Identidad del operador autenticado: `id`, `nombre` y `correo` (RF-55, PL-01). Es la ruta mínima de solo lectura que respalda la matriz. |
+| `GET api/v1/plataforma/barberias` | Operador | Lista todas las barberías por nombre, sin paginar (RF-56, PL-03, #302): `id`, `nombre`, `ciudad`, `enlace`, `estado` (`activa` o `bloqueada`, de `blocked_at`), `dueno` (`nombre`, `correo`, `telefono`) y `meses_pendientes`. Filtros `estado` y `buscar` (por nombre, sin tildes ni mayúsculas); un filtro sin resultados responde `data: []`. Nunca trae el teléfono de la barbería, servicios, reservas, pagos de clientes, bonos, clientes ni colaboradores: una prueba fija la lista exacta de campos. Lee con funciones de solo lectura de la base (ADR 0018), porque `rent_installments` mantiene su política de fila. No lleva `{barberia}`. Dueño, colaborador y cliente reciben 403 `prohibido`; sin sesión, 401. |
+| `GET api/v1/plataforma/barberias/{inquilino}` | Operador | Detalle de una barbería (RF-56, PL-03, #302): los mismos campos y `cuotas` (`vence`, `monto`, `estado` `pendiente` o `pagada`, la más reciente primero). El identificador va en **`{inquilino}`** y no en `{barberia}`: `{barberia}` es la barbería en la que actúa la sesión y activa el middleware de barbería, y el operador no actúa dentro de ninguna. Una barbería que no existe responde 404 `no-encontrado`; el dueño de esa misma barbería recibe 403, no los datos. |
+| `POST api/v1/plataforma/barberias` | Operador | Registra una barbería y su dueño (RF-01, PL-02, #299). Es la **única** ruta que registra una barbería: la ruta abierta `POST api/v1/barberias`, que cualquier cuenta podía usar, dejó de existir. No lleva `{barberia}` porque la barbería todavía no existe. Dueño, colaborador y cliente reciben 403 `prohibido`; sin sesión, 401. El correo de un operador como dueño responde 409 `conflicto` (PL-01) y no queda nada. En una sola transacción crea la barbería (sin servicios, sin horario, modalidad «sin pago»), su enlace, su primera cuota, la cuenta del dueño si no existe y su rol, y deja la entrada `barbershop.registered` en el registro técnico con el operador como autor. |
+
+### Panel de monitoreo
+
+Pasa por su propio middleware de credenciales, que falla cerrado, y no usa la sesión de Sanctum ni ningún rol. Un rol de barbería (dueño, colaborador o cliente) no abre nada aquí. Sigue con su autenticación básica; pasarlo a la comprobación del operador queda fuera del #293. La regla es `RouteRule::platform()` en `AccessMatrix`, y la prueba guardiana exige que la ruta pase por `RequireMonitoringCredentials` y por nada de una barbería.
 
 | Ruta | Comprobación | Nota |
 | --- | --- | --- |
@@ -65,9 +88,8 @@ Los datos son de la propia persona.
 
 | Ruta | Nota |
 | --- | --- |
-| `POST api/v1/barberias` | Registrar una barbería: quien la registra queda como su dueño (UP-03). |
 | `GET api/v1/mis-barberias` | Barberías de la persona con su rol y, en cada una, el `colaborador` (id de su propio perfil de colaborador, o `null`): nunca otras barberías ni el perfil de otra persona (UP-08, RF-43, CO-04, #113). |
-| `GET api/v1/cuenta` | Datos de la propia cuenta y si la contraseña es temporal (RF-45, UP-04); es de las pocas rutas que una contraseña temporal permite. |
+| `GET api/v1/cuenta` | Datos de la propia cuenta, si la contraseña es temporal (RF-45, UP-04) y si la persona es operador de plataforma (`operador_de_plataforma`, RF-55: es solo información para el cliente web, los permisos los decide cada ruta); es de las pocas rutas que una contraseña temporal permite. |
 | `PUT api/v1/cuenta` | Corrige nombre, teléfono y correo de la propia cuenta (RF-45, CL-03): nunca la de otra persona. |
 | `PUT api/v1/cuenta/contrasena` | Cambia la contraseña de la propia cuenta (RF-40); es de las pocas rutas que una contraseña temporal permite (UP-04). |
 | `GET api/v1/cuenta/avisos` | Preferencias de avisos de la propia cuenta: si recibe los recordatorios por correo (RF-47, NO-10); es de la persona, de cualquier rol o sin ninguno, y no lleva barbería. |
@@ -99,6 +121,8 @@ Quien no tiene rol pasa y la operación le crea el de cliente; el dueño y el co
 
 | Ruta | Comprobación | Roles | Nota |
 | --- | --- | --- | --- |
+| `POST api/v1/barberias/{barberia}/reservas/asistida` | Rol | dueño | Reserva asistida (RF-12, UP-03): solo el dueño registra una reserva para una persona sin cuenta; colaborador y cliente reciben 403 `prohibido`; quien no tiene rol en la barbería, 404. Es una operación del dueño en su propia barbería: la barbería sale de la ruta y el cliente asistido, que existe solo en ella (CL-06), de la barbería del contexto; el identificador de uno de otra barbería responde 404. |
+| `GET api/v1/barberias/{barberia}/clientes-asistidos` | Rol | dueño | Búsqueda de clientes asistidos (RF-12, CL-06): solo el dueño y solo los de su barbería. El colaborador y el cliente reciben 403; quien no tiene rol en la barbería, 404. |
 | `GET api/v1/barberias/{barberia}/reservas` | Rol y propiedad | dueño, colaborador | El dueño ve la agenda de todos; un colaborador solo la suya (CO-04). |
 | `GET api/v1/barberias/{barberia}/reservas/{reserva}` | Rol y propiedad | dueño, colaborador, cliente | Cliente: solo las suyas; colaborador: solo las de su agenda; dueño: cualquiera de su barbería (UP-02, CO-04, CL-04). |
 | `PATCH api/v1/barberias/{barberia}/reservas/{reserva}` | Rol y propiedad | dueño, cliente | El cliente reprograma la suya; el dueño, cualquiera de su barbería. |
@@ -115,6 +139,9 @@ Quien no tiene rol pasa y la operación le crea el de cliente; el dueño y el co
 | `POST api/v1/barberias/{barberia}/administracion/imagenes/banner` | Rol | dueño | Banner de la barbería: solo el dueño lo sube o lo reemplaza (RF-46, MT-09). |
 | `GET api/v1/barberias/{barberia}/administracion/funciones` | Rol | dueño | Activación de bonos, lista de espera y aparición en el directorio: solo el dueño (RF-09, RF-54, UP-03). |
 | `PATCH api/v1/barberias/{barberia}/administracion/funciones` | Rol | dueño | Activación de bonos, lista de espera y aparición en el directorio: solo el dueño (RF-09, RF-54, UP-03). Con los bonos desactivados, comprar o definir un bono nuevo responde 409 `conflicto`. |
+| `GET api/v1/barberias/{barberia}/administracion/alquiler` | Rol | dueño | Alquiler de la barbería: `meses_pendientes`, `monto_pendiente`, `puede_pagar` y las `cuotas` (RF-59, PL-06). Solo su dueño, **también con la barbería bloqueada** (`owner-rent`, PL-08); colaborador y cliente reciben 403 (409 `barberia-bloqueada` si está bloqueada) y quien no tiene rol, incluido el operador, 404. Sin pendientes responde 200 con `puede_pagar` en falso. Nunca trae el medio de pago. |
+| `POST api/v1/barberias/{barberia}/administracion/alquiler/pagos` | Rol | dueño | Paga **todos** los meses pendientes (la suma de las cuotas vencidas sin pagar) con la pasarela de la plataforma, no la de la barbería (RF-59, PL-06, #307). Solo el dueño, también con la barbería bloqueada. El monto, las cuotas y la barbería nunca vienen del cuerpo. Si ya hay un pago de alquiler `pendiente` de menos de 30 minutos, lo devuelve sin cobrar otra vez; uno más antiguo pasa a `vencido` y se crea otro; sin meses pendientes, 409. **No** paga las cuotas ni desbloquea: eso lo hace solo el aviso verificado e idempotente de la pasarela (PA-03, PA-05). |
+| `GET api/v1/barberias/{barberia}/administracion/alquiler/pagos/{pago_alquiler}` | Rol | dueño | Estado de un pago de alquiler tal como está guardado (RF-59): no consulta a la pasarela ni cambia nada, para que el cliente espere la confirmación sin asumirla. Solo el dueño y solo de su barbería; el de otra, 404. |
 | `GET api/v1/barberias/{barberia}/administracion/ingresos` | Rol | dueño | Reporte de ingresos de un rango de fechas (`desde` y `hasta`, hasta 366 días): solo su dueño (RF-25, PA-11, CO-04, MT-02). Colaborador y cliente reciben 403 `prohibido`; quien no tiene rol en la barbería, 404. Un rango sin datos responde 200 con ceros. |
 | `GET api/v1/barberias/{barberia}/administracion/servicios` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `POST api/v1/barberias/{barberia}/administracion/servicios` | Rol | dueño | Administración de la barbería: solo su dueño. |
@@ -126,6 +153,9 @@ Quien no tiene rol pasa y la operación le crea el de cliente; el dueño y el co
 | `GET api/v1/barberias/{barberia}/administracion/cierres` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `POST api/v1/barberias/{barberia}/administracion/cierres` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `DELETE api/v1/barberias/{barberia}/administracion/cierres/{cierre}` | Rol | dueño | Administración de la barbería: solo su dueño. |
+| `GET api/v1/barberias/{barberia}/administracion/ausencias` | Rol | dueño | Bloqueos de agenda: solo el dueño los ve, los crea y los quita (RF-07). El colaborador y el cliente reciben 403; quien no tiene rol en la barbería, 404. |
+| `POST api/v1/barberias/{barberia}/administracion/ausencias` | Rol | dueño | Administración de la barbería: solo su dueño. |
+| `DELETE api/v1/barberias/{barberia}/administracion/ausencias/{ausencia}` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `GET api/v1/barberias/{barberia}/administracion/colaboradores` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `POST api/v1/barberias/{barberia}/administracion/colaboradores` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `POST api/v1/barberias/{barberia}/administracion/colaboradores/mi-perfil` | Rol | dueño | Administración de la barbería: solo su dueño. |
@@ -133,16 +163,39 @@ Quien no tiene rol pasa y la operación le crea el de cliente; el dueño y el co
 | `PATCH api/v1/barberias/{barberia}/administracion/colaboradores/{colaborador}` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `PUT api/v1/barberias/{barberia}/administracion/colaboradores/{colaborador}/servicios` | Rol | dueño | Administración de la barbería: solo su dueño. |
 | `PUT api/v1/barberias/{barberia}/administracion/colaboradores/{colaborador}/horario` | Rol | dueño | Administración de la barbería: solo su dueño. |
+| `GET api/v1/barberias/{barberia}/administracion/invitaciones` | Rol | dueño | Invitaciones de colaboradores: solo el dueño las ve, las envía y las cancela (RF-06, UP-03, UP-04). |
+| `POST api/v1/barberias/{barberia}/administracion/invitaciones` | Rol | dueño | Invitaciones de colaboradores: solo el dueño las ve, las envía y las cancela (RF-06, UP-03, UP-04). |
+| `DELETE api/v1/barberias/{barberia}/administracion/invitaciones/{invitacion}` | Rol | dueño | Invitaciones de colaboradores: solo el dueño las ve, las envía y las cancela (RF-06, UP-03, UP-04). |
 | `GET api/v1/barberias/{barberia}/administracion/bonos` | Rol | dueño | Bonos de la barbería: solo su dueño (UP-03, RF-26). |
 | `POST api/v1/barberias/{barberia}/administracion/bonos` | Rol | dueño | Bonos de la barbería: solo su dueño (UP-03, RF-26). |
 | `GET api/v1/barberias/{barberia}/administracion/bonos/{bono}` | Rol | dueño | Bonos de la barbería: solo su dueño (UP-03, RF-26). |
 | `GET api/v1/barberias/{barberia}/administracion/bonos-vendidos` | Rol | dueño | Bonos vendidos en la barbería, con el nombre del cliente, saldo y vigencia: solo su dueño (RF-29, MT-02). Colaborador y cliente reciben 403. |
 | `PATCH api/v1/barberias/{barberia}/administracion/bonos/{bono}` | Rol | dueño | Bonos de la barbería: solo su dueño (UP-03, RF-26). Editar, retirar o reactivar. |
 
+## Con la barbería bloqueada (RF-59)
+
+Una barbería bloqueada por falta de pago del alquiler (`barbershops.blocked_at`, ADR 0016) deja de ofrecer sus servicios sin deshacer nada de lo confirmado (PL-08, PL-09, PL-10; [ADR 0019](adr/0019-blocked-barbershop-access-declared-per-route.md)). **Cada ruta con `{barberia}` declara qué deja pasar**: la regla de `AccessMatrix` lo dice con `->whenBlocked(BlockedAccess::...)` y el middleware de la ruta lo repite como segundo argumento (`barbershop:member,closed`). La prueba guardiana falla si falta, si no coinciden o si la ruta no figura en la matriz, y `BlockedBarbershopAccessTest` recorre cada ruta como las nueve personas.
+
+| Declaración | Con la barbería bloqueada | Rutas |
+| --- | --- | --- |
+| `closed` | Todos reciben 409 `barberia-bloqueada`: el público, el cliente, el colaborador y el dueño (el colaborador, en cualquier operación, incluso las que nunca fueron suyas). | Servicios, disponibilidad, reservar, proponer, bonos a la venta, comprar, anotarse en una fila, aceptar una oferta, reprogramar, pagar una reserva, la agenda y el cierre de reservas, los reembolsos y toda la administración. |
+| `owner-rent` | Pasa solo el dueño; los demás reciben 409. Es la ventana del alquiler. | Ver el alquiler, pagarlo y consultar un pago de alquiler (`administracion/alquiler`, RF-59, [ADR 0020](adr/0020-rent-payment-and-platform-gateway.md)). |
+| `customer-own` | Pasa el cliente y quien no tiene rol (no tiene nada que ver y no se le da pista); el resto recibe 409. Es lo que el cliente conserva para administrar lo suyo (PL-09). | `mis-reservas`, `mis-bonos`, `mis-filas`, `mis-ofertas`, el detalle de una reserva, cancelar una reserva, salir de una fila, rechazar una oferta y leer un pago. |
+| `always` | Pasa todo el mundo, bloqueada o no. | Los archivos públicos (logo, banner e imágenes de servicios): no ofrecen nada. |
+
+Fuera de la matriz:
+
+- `GET /enlaces/{enlace}` responde 409 `barberia-bloqueada` y no devuelve ningún dato (`GetBarbershopByLink`). El directorio no cambia.
+- El operador de plataforma no cambia: sus rutas no llevan `{barberia}` y, en una de barbería, recibe el 404 de siempre.
+- El aviso de las pasarelas, la expiración de reservas temporales, los reembolsos y los recordatorios no pasan por el middleware y se siguen procesando (PL-10).
+- Los canales privados de la agenda (`private-barberia.{barberia}` y el del colaborador) rechazan con el mismo 409 a quien tenga rol en una barbería bloqueada; el canal de la persona no cambia.
+- `GET /mis-barberias` mantiene la barbería bloqueada y agrega `bloqueada` y `tiene_actividad` (solo para el cliente de una barbería bloqueada: si tiene reservas, bonos pagados o filas activas; `null` en cualquier otro caso).
+
 ## Cómo agregar una ruta
 
 1. Escribir su regla en `AccessMatrix::rules()` con la clase que corresponda (pública, de plataforma, con sesión, de primer uso, con rol o con rol y propiedad) y, si no es pública, el perfil de respuestas de `AccessMatrix::OUTCOMES`.
-2. Agregarla a este documento.
-3. Si la ruta tiene un recurso propio, registrarlo además en `TenantResources` (`docs/architecture.md`, «Aislamiento entre barberías»).
+2. Si lleva `{barberia}`, declarar qué deja pasar con la barbería bloqueada (`->whenBlocked(BlockedAccess::...)`) y repetirlo en el middleware de la ruta (`barbershop:<modo>,<acceso>`).
+3. Agregarla a este documento.
+4. Si la ruta tiene un recurso propio, registrarlo además en `TenantResources` (`docs/architecture.md`, «Aislamiento entre barberías»).
 
 La prueba guardiana falla mientras falte cualquiera de los pasos.

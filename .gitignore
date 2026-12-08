@@ -24,3 +24,6 @@ dist/
 
 # Configuración local de Claude Code
 .claude/settings.local.json
+
+# Carpetas de herramientas locales
+.impeccable/

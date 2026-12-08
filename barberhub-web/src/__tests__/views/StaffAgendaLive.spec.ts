@@ -321,7 +321,7 @@ describe('live agenda: the cleanup', () => {
     expect(echo.disconnected).toBe(true)
   })
 
-  it('logging out from the agenda leaves it first: no render error, the connection is closed and nothing stays subscribed', async () => {
+  it('logging out from the agenda ends at the sign-in page: no render error, the connection is closed and nothing stays subscribed', async () => {
     const { wrapper, router } = await open({}, '/r4')
     await goLive()
 
@@ -331,7 +331,7 @@ describe('live agenda: the cleanup', () => {
     await flushPromises()
 
     // An error while redrawing with the shop gone would surface as an unhandled one and fail the run.
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ingresar'))
     expect(useSessionStore().isAuthenticated).toBe(false)
     expect(echo.disconnected).toBe(true)
     expect(echo.left).toHaveLength(1)

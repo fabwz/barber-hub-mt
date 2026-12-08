@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Component } from 'vue'
 
-import HomeView from '@/views/HomeView.vue'
 import LoginView from '@/views/LoginView.vue'
 import PrivacyView from '@/views/PrivacyView.vue'
 import RegisterView from '@/views/RegisterView.vue'
@@ -20,7 +19,6 @@ afterEach(() => {
 })
 
 const SCREENS: Array<[string, Component, string]> = [
-  ['the home page', HomeView, '/'],
   ['Ingresar', LoginView, '/ingresar'],
   ['Crear cuenta', RegisterView, '/registro'],
   ['Términos y condiciones', TermsView, '/terminos'],

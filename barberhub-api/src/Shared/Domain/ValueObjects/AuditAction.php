@@ -17,6 +17,12 @@ enum AuditAction: string
     case DirectoryListingUpdated = 'barbershop.directory_listing.updated';
     case ReservationCancelledByBarbershop = 'reservation.cancelled_by_barbershop';
     case PaymentRefunded = 'payment.refunded';
+    case BarbershopBlocked = 'barbershop.blocked';
+    case BarbershopUnblocked = 'barbershop.unblocked';
+    case BarbershopRegistered = 'barbershop.registered';
+    case RentPaymentStarted = 'rent_payment.started';
+    case RentPaymentSettled = 'rent_payment.settled';
+    case RentPaymentOverlapped = 'rent_payment.installments_already_paid';
 
     /**
      * The fields whose previous and new values are kept.
@@ -32,6 +38,10 @@ enum AuditAction: string
             self::DirectoryListingUpdated => ['listed_in_directory'],
             self::ReservationCancelledByBarbershop => ['status'],
             self::PaymentRefunded => ['status', 'refunded_amount'],
+            self::BarbershopBlocked, self::BarbershopUnblocked => ['blocked_at'],
+            self::BarbershopRegistered => ['public_link', 'owner_user_id', 'owner_account_created'],
+            self::RentPaymentStarted, self::RentPaymentSettled => ['status', 'amount'],
+            self::RentPaymentOverlapped => ['status', 'installments_expected', 'installments_paid_now'],
         };
     }
 

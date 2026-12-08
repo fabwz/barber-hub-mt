@@ -151,11 +151,11 @@ final class PaymentTest extends TestCase
         }
     }
 
-    /** The status table agrees: only pending and approved payments count for the reservation, and three statuses are final. */
+    /** The status table agrees: only pending and approved payments count for the reservation, and four statuses are final (the last one, expired, only a rent payment reaches). */
     public function test_the_status_knows_what_is_active_and_final(): void
     {
         $this->assertSame([PaymentStatus::Pending, PaymentStatus::Approved], array_values(array_filter(PaymentStatus::cases(), fn (PaymentStatus $status): bool => $status->isActive())));
-        $this->assertSame([PaymentStatus::Rejected, PaymentStatus::Failed, PaymentStatus::Refunded], array_values(array_filter(PaymentStatus::cases(), fn (PaymentStatus $status): bool => $status->isFinal())));
+        $this->assertSame([PaymentStatus::Rejected, PaymentStatus::Failed, PaymentStatus::Refunded, PaymentStatus::Expired], array_values(array_filter(PaymentStatus::cases(), fn (PaymentStatus $status): bool => $status->isFinal())));
     }
 
     /** A rejection or a failure keeps its reason, trimmed and cut to what the table stores; an approval keeps none. */

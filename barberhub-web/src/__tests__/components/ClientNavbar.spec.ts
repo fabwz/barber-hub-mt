@@ -186,7 +186,7 @@ describe('ClientNavbar — account menu', () => {
     expect(new URL(request.url).pathname).toBe('/api/v1/tokens/actual')
     expect(request.headers.get('Authorization')).toBe('Bearer tok')
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ingresar'))
   })
 
   it('leaves the session even when the API does not answer', async () => {
@@ -201,7 +201,7 @@ describe('ClientNavbar — account menu', () => {
     await flushPromises()
 
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/ingresar'))
   })
 })
 

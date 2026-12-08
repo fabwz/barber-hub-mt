@@ -2,7 +2,7 @@
 
 La misma palabra significa lo mismo en la conversación con el dueño de la barbería, en el contrato de la API, en el código y en la base de datos. Este documento relaciona cada término del negocio con su nombre en cada lugar. Los términos del negocio salen del glosario de `context/business-rules.md`.
 
-> **Estado:** documento inicial (issue #24). Los nombres de código, tablas y API son una propuesta coherente con las reglas; cada uno se confirma cuando su issue lo crea y entonces se actualiza este archivo.
+> Los nombres de código, tablas y API siguen las reglas del negocio. Si un nombre cambia en el código o en una migración, se corrige aquí.
 
 ## Convención de idioma
 
@@ -52,7 +52,8 @@ Las rutas y los atributos JSON son parte de lo que ve quien consume la API, por 
 | Idioma de la cuenta | `Locale` | `locale` | `idioma` |
 | Recordatorios por correo | `remindersEnabled` | `reminders_enabled` | `recordatorios_correo` |
 | Token de acceso | `IssuedToken` | `personal_access_tokens` | `token` |
-| Operador de plataforma (condición de la cuenta, no un rol; propuesta, se confirma en su issue) | `PlatformOperator` | por confirmar (marca en `users` o tabla propia) | rutas bajo `plataforma` |
+| Operador de plataforma (condición de la cuenta, no un rol) | `User::$platformOperator`, `PlatformOperators`, `RegisterPlatformOperator` | `users.is_platform_operator` | rutas bajo `plataforma`; en `GET /cuenta`, `operador_de_plataforma` |
+| Cuenta del dueño de una barbería nueva (la crea el operador con una contraseña temporal, o ya existía) | `OwnerAccounts`, `ProvideOwnerAccount`, `OwnerAccount`, `User::createOwner()` | `users.must_change_password` | `dueno` (`cuenta_creada`, `contrasena_temporal`) |
 | Barbería bloqueada (por falta de pago del alquiler; propuesta, se confirma en su issue) | `BarbershopStatus::Blocked` | por confirmar | `bloqueada` |
 
 Un **colaborador** es un barbero o barbera que atiende y tiene agenda propia. La palabra nombra dos cosas distintas: el **rol** (`Role::Collaborator`, el permiso que tiene en la barbería) y el **perfil con agenda** (`Collaborator`, la persona que atiende). Un dueño con agenda propia (CO-02) conserva el rol `owner` y además tiene un perfil `Collaborator`.
@@ -172,9 +173,9 @@ El **saldo pendiente** es lo que falta cobrar del servicio en el local (precio m
 | Mañana, tarde, noche | `Morning`, `Afternoon`, `Evening` | — | `manana`, `tarde`, `noche` |
 | Registro técnico | `AuditLog` | `audit_log` | — |
 
-### Alquiler y bloqueo (previsto, M19)
+### Alquiler y bloqueo (M19)
 
-Nombres propuestos; cada uno se confirma cuando su issue lo crea.
+La cuota (`RentInstallment`, tabla `rent_installments`, módulo `Catalog/RentInstallments`), su vencimiento, su estado y los meses pendientes se confirmaron en el #295; el estado de bloqueo y el autor «sistema», en el #296; el pago del alquiler y la pasarela de la plataforma, en el #307; el resto, cuando su issue lo cree.
 
 | Negocio | Código | Base de datos | API |
 | --- | --- | --- | --- |
@@ -183,6 +184,18 @@ Nombres propuestos; cada uno se confirma cuando su issue lo crea.
 | Vencimiento de la cuota | `dueOn` | `due_on` | `vence` |
 | Estado de la cuota (pendiente, pagada) | `InstallmentStatus` | `status` | `pendiente`, `pagada` |
 | Meses pendientes (se cuentan, no se guardan) | `pendingMonths()` | — (se calcula) | `meses_pendientes` |
+| Barbería bloqueada (la plataforma le retiró el acceso por falta de pago, PL-07) | `blocked` (`BarbershopBlockState`), `BarbershopStatus::Blocked` | `barbershops.blocked_at` (nula = no bloqueada) | `estado: bloqueada` en el listado del operador (RF-56); `bloqueada` y `tiene_actividad` en `mis-barberias` y el tipo `barberia-bloqueada` (RF-59, ADR 0019) |
+| Bloquear, desbloquear la barbería | `BlockBarbershopForOverdueRent`, `UnblockBarbershopWithoutPendingRent` | — | — |
+| Barberías de la plataforma (el listado y el detalle del operador, RF-56) | `ListPlatformBarbershops`, `GetPlatformBarbershop`, `PlatformBarbershopReader`, `PlatformRentReader` | funciones `list_barbershops_for_platform`, `list_rent_installments_for_platform` | `/plataforma/barberias`, `/plataforma/barberias/{inquilino}` |
+| Inquilino (la barbería vista desde la plataforma: el parámetro del detalle del operador; no es `{barberia}`, que es la barbería en la que actúa la sesión) | `Barbershop` | `barbershops` | `{inquilino}` |
+| Estado de la barbería (activa o bloqueada) | `BarbershopStatus::Active`, `BarbershopStatus::Blocked` | derivado de `barbershops.blocked_at` | `estado`: `activa`, `bloqueada` |
+| Pago del alquiler (lo que el dueño paga a la plataforma para liquidar sus meses pendientes; no es el pago de una reserva) | `RentPayment`, `RentPaymentId`, `PayRent`, `GetRentPayment` | `rent_payments` | `pagos` (`/administracion/alquiler/pagos`), recurso `PagoDeAlquiler` |
+| Pago de alquiler vencido (siguió pendiente más de 30 minutos y se creó otro) | `PaymentStatus::Expired`, `RentPayment::expire()`, `RentPayment::VALIDITY_MINUTES` | `rent_payments.status = 'expired'` | `vencido` |
+| Cuotas que liquida un pago de alquiler | `RentPayment::$installmentIds`, `SettleRentInstallments` | `rent_payment_installments` | `meses` (la cantidad) |
+| Ventana del alquiler (la única que el dueño tiene con la barbería bloqueada) | `GetOwnRent`, `BlockedAccess::OwnerRent` | — | `/administracion/alquiler`: `meses_pendientes`, `monto_pendiente`, `puede_pagar`, `cuotas` |
+| Pasarela de la plataforma (la que cobra el alquiler; una para toda la plataforma, distinta de la de cada barbería) | `RentGatewayResolver`, `payments.rent_gateway` | — (variable de entorno `RENT_PAYMENT_GATEWAY`) | — |
+| Registro técnico del pago del alquiler | `AuditAction::RentPaymentStarted`, `AuditAction::RentPaymentSettled` | `audit_log.action`: `rent_payment.started`, `rent_payment.settled`, `rent_payment.installments_already_paid` | — |
+| Autor «sistema» del registro técnico | `AuditEntry::bySystem()` | `audit_log.actor_user_id` nulo | — |
 
 ### Mi cuenta y sus atajos (cliente web)
 
@@ -194,14 +207,14 @@ Nombres propuestos; cada uno se confirma cuando su issue lo crea.
 
 Mi perfil y Preferencias no son pantallas distintas: son accesos directos a partes de Mi cuenta (RF-45, RF-47, RF-48 y RF-49).
 
-### Perfil público de la barbería (previsto, #187 y #46)
+### Perfil público de la barbería (#187 y #46)
 
 | Negocio | Código | Base de datos | API |
 | --- | --- | --- | --- |
-| Dirección | `address` | `barbershops.address` | `direccion` |
+| Dirección | `Address` (en `PublicProfile`) | `barbershops.address` | `direccion` |
 | Redes sociales (WhatsApp, Instagram, Facebook y TikTok) | `SocialNetwork` | `barbershops.whatsapp_url`, `instagram_url`, `facebook_url`, `tiktok_url` | `redes` |
-| Logo | `logoPath` | `barbershops.logo_path` | `logo` |
-| Banner | `bannerPath` | `barbershops.banner_path` | `banner` |
+| Logo | `BarbershopImages::$logo` (`BarbershopImageKind::Logo`) | `barbershops.logo_path` | `logo` |
+| Banner | `BarbershopImages::$banner` (`BarbershopImageKind::Banner`) | `barbershops.banner_path` | `banner` |
 | Cabecera de la barbería | — (solo cliente web) | — | — |
 | Monograma (iniciales del nombre cuando no hay logo) | — (solo cliente web) | — | — |
 
@@ -211,11 +224,11 @@ La lista de roles es cerrada y se asigna por barbería (UP-01). Una persona tien
 
 | Rol | Valor en la base | Cómo se obtiene |
 | --- | --- | --- |
-| Dueño | `owner` | Cuando el operador de plataforma registra la barbería y su cuenta (RF-01) |
+| Dueño | `owner` | Cuando el operador de plataforma registra la barbería (`POST /plataforma/barberias`, RF-01, #299); la cuenta es nueva o ya existía |
 | Colaborador | `collaborator` | Lo crea el dueño, con una contraseña temporal o por invitación (UP-04) |
 | Cliente | `customer` | Se crea sola al primer uso de una operación de cliente en la barbería (UP-09) |
 
-El **operador de plataforma** no es un rol: no tiene fila en `memberships` y su acceso lo fija PL-01.
+El **operador de plataforma** no es un rol: no tiene fila en `memberships` y su acceso lo fija PL-01. Es la marca `users.is_platform_operator`, que solo escribe el comando `platform:create-operator` (#293). Una cuenta marcada nunca recibe un rol de barbería (PL-01): ni como dueño en el alta, ni al aceptar una invitación, ni como cliente (#299).
 
 Las abilities de los tokens de Sanctum y la matriz de permisos por rol se definen en #43 y se documentan en `docs/` en ese issue.
 
@@ -251,7 +264,8 @@ Un **tipo de error estable** es un tipo fijo de error RFC 9457 que el cliente we
 | `oferta-vencida` | La oferta caducó antes de la respuesta (LE-05) |
 | `bono-con-ventas` | El bono ya se vendió: sus sesiones, su vigencia y sus servicios no se cambian (RF-26) |
 | `colaborador-con-reservas` | El colaborador tiene reservas confirmadas por atender: no se desactiva hasta que el dueño las reprograme o las cancele (CO-03) |
-| `barberia-bloqueada` | La barbería está bloqueada por falta de pago del alquiler (PL-08) |
+| `ausencia-con-reservas` | El bloqueo de agenda cae sobre reservas confirmadas o temporales vigentes del colaborador: no se guarda hasta que el dueño las reprograme o las cancele (CO-06) |
+| `barberia-bloqueada` | La barbería está bloqueada por falta de pago del alquiler: sus rutas públicas, su colaborador y su dueño (salvo el alquiler) lo reciben con 409 (RF-59, PL-08; ADR 0019) |
 | `demasiadas-solicitudes` | Se superó el límite de solicitudes |
 | `error-interno` | Cualquier otro fallo, sin detalles técnicos |
 | `servicio-no-disponible` | El servicio no está disponible en este momento |

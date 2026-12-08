@@ -26,6 +26,7 @@ use Src\Waitlist\Offers\Domain\Entities\Offer;
 use Src\Waitlist\Offers\Domain\ValueObjects\OfferId;
 use Src\Waitlist\Offers\Infrastructure\Entries\EntriesWaitingLine;
 use Tests\Support\Shared\FixedBarbershopContext;
+use Tests\Support\Shared\InMemoryBlockedBarbershops;
 use Tests\Support\Shared\RecordingDomainEvents;
 use Tests\Support\Shared\RecordingTransactionRunner;
 
@@ -62,6 +63,8 @@ trait BuildsOfferScenario
 
     private RecordingTransactionRunner $transaction;
 
+    private InMemoryBlockedBarbershops $blockedBarbershops;
+
     private OfferReleasedSpace $offerSpace;
 
     private ExpireOffer $expireOffer;
@@ -74,6 +77,7 @@ trait BuildsOfferScenario
         $this->ports = new OfferPorts($this->offers);
         $this->ports->minutes = [self::CORTE => 35, self::DEGRADADO => 65];
         $this->events = new RecordingDomainEvents;
+        $this->blockedBarbershops = new InMemoryBlockedBarbershops;
         $this->transaction = new RecordingTransactionRunner;
         $this->wireUseCases($this->realLine());
     }
@@ -94,6 +98,7 @@ trait BuildsOfferScenario
             $this->transaction,
             $this->events,
             $context,
+            $this->blockedBarbershops,
         );
         $this->expireOffer = new ExpireOffer($this->offers, $line, new OfferLineEntries(new FindLineEntry($this->entries)), $this->ports, $this->offerSpace, $this->transaction, $this->events, $context);
     }

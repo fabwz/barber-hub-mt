@@ -1,5 +1,11 @@
 import createClient, { type Middleware } from 'openapi-fetch'
-import { isTemporaryPasswordError, networkError, readApiError } from './errors'
+import {
+  isBarbershopBlockedError,
+  isTemporaryPasswordError,
+  networkError,
+  readApiError,
+  type ApiError,
+} from './errors'
 import type { paths } from './schema'
 
 /**
@@ -14,6 +20,10 @@ type TokenProvider = () => string | null | undefined
 let tokenProvider: TokenProvider = () => null
 let unauthorizedHandler: () => void = () => {}
 let temporaryPasswordHandler: () => void = () => {}
+let barbershopBlockedHandler: BarbershopBlockedHandler = () => {}
+
+/** What a 409 `barberia-bloqueada` leaves to whoever listens: the error and the address that was asked. */
+export type BarbershopBlockedHandler = (error: ApiError, requestUrl: string) => void
 
 /** La tienda de sesión registra aquí cómo obtener el token vigente. */
 export function setTokenProvider(provider: TokenProvider): void {
@@ -30,6 +40,14 @@ export function setTemporaryPasswordHandler(handler: () => void): void {
   temporaryPasswordHandler = handler
 }
 
+/**
+ * El router registra aquí qué hacer ante un 409 `barberia-bloqueada` (RF-59): llevar a la persona a la pantalla de
+ * su rol. Ninguna pantalla lo trata como un error genérico.
+ */
+export function setBarbershopBlockedHandler(handler: BarbershopBlockedHandler): void {
+  barbershopBlockedHandler = handler
+}
+
 const middleware: Middleware = {
   onRequest({ request }) {
     const token = tokenProvider()
@@ -37,11 +55,12 @@ const middleware: Middleware = {
     return request
   },
 
-  async onResponse({ response }) {
+  async onResponse({ request, response }) {
     if (response.ok) return undefined
     const error = await readApiError(response)
     if (response.status === 401) unauthorizedHandler()
     if (isTemporaryPasswordError(error)) temporaryPasswordHandler()
+    if (isBarbershopBlockedError(error)) barbershopBlockedHandler(error, request.url)
     throw error
   },
 
